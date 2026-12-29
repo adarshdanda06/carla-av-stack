@@ -1,0 +1,126 @@
+{
+  "run_id": "20261229-214447-pred-b58f65",
+  "train_samples": 35253,
+  "val_samples": 5872,
+  "ade_fde_m": {
+    "learned": [
+      0.286,
+      0.794
+    ],
+    "constant_velocity": [
+      0.989,
+      2.558
+    ],
+    "constant_turn_rate": [
+      0.973,
+      2.776
+    ]
+  },
+  "by_scenario": {
+    "cut_in": {
+      "samples": 544,
+      "learned": [
+        0.2,
+        0.437
+      ],
+      "cv": [
+        1.425,
+        3.356
+      ],
+      "ctrv": [
+        1.621,
+        3.933
+      ]
+    },
+    "emergency_brake": {
+      "samples": 143,
+      "learned": [
+        1.642,
+        4.755
+      ],
+      "cv": [
+        3.627,
+        9.737
+      ],
+      "ctrv": [
+        3.627,
+        9.737
+      ]
+    },
+    "parked_car": {
+      "samples": 126,
+      "learned": [
+        0.001,
+        0.001
+      ],
+      "cv": [
+        0.0,
+        0.0
+      ],
+      "ctrv": [
+        0.0,
+        0.0
+      ]
+    },
+    "parked_car_oncoming": {
+      "samples": 282,
+      "learned": [
+        0.005,
+        0.019
+      ],
+      "cv": [
+        0.0,
+        0.0
+      ],
+      "ctrv": [
+        0.0,
+        0.0
+      ]
+    },
+    "pedestrian_crossing": {
+      "samples": 195,
+      "learned": [
+        0.47,
+        1.297
+      ],
+      "cv": [
+        0.47,
+        1.296
+      ],
+      "ctrv": [
+        0.47,
+        1.296
+      ]
+    },
+    "random_traffic": {
+      "samples": 4379,
+      "learned": [
+        0.247,
+        0.67
+      ],
+      "cv": [
+        0.821,
+        2.138
+      ],
+      "ctrv": [
+        0.776,
+        2.359
+      ]
+    },
+    "stop_and_go": {
+      "samples": 203,
+      "learned": [
+        0.794,
+        2.707
+      ],
+      "cv": [
+        4.069,
+        10.762
+      ],
+      "ctrv": [
+        4.069,
+        10.762
+      ]
+    }
+  }
+}

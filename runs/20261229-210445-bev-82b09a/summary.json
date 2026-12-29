@@ -1,0 +1,14 @@
+{
+  "best_val_vehicle_plus_ped_iou": 0.7916,
+  "final": {
+    "epoch": 10,
+    "train_loss": 0.0041,
+    "val_loss": 0.0108,
+    "val_iou": {
+      "vehicle": 0.5087,
+      "pedestrian": 0.2782,
+      "drivable": 0.9398
+    },
+    "elapsed_s": 1835.7
+  }
+}

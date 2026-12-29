@@ -35,6 +35,9 @@ class LatticeConfig:
     w_clearance: float = 2.0
     switch_margin: float = 1.0  # new lane must beat the current one by this much
     min_hold: float = 2.0  # s between lane decisions
+    opposing_lanes: Sequence[float] = ()  # lane offsets whose traffic drives toward us
+    sensor_range: float = float("inf")  # how far ahead perception can see, m
+    pass_time: float = 5.0  # s an overtake may spend in an opposing lane
 
 
 def quintic_offset(u: np.ndarray, d0: float, d0p: float, dT: float, L: float) -> np.ndarray:
@@ -144,7 +147,14 @@ class LatticePlanner(RulePlanner):
         v_cap = self._speed_cap(s_ego, obs.speed_limit)
 
         cands = self._candidates(ego, s_ego, d_ego)
+        # Only pull into an opposing lane if we could see oncoming traffic far enough ahead
+        # to finish the pass: both cars may close at the speed limit for pass_time seconds.
+        need_view = 2.0 * obs.speed_limit * self.lat.pass_time
         for c in cands:
+            if any(abs(c.target_d - o) < 0.3 for o in self.lat.opposing_lanes) and \
+                    abs(c.target_d - d_ego) > 0.3 and self.lat.sensor_range < need_view:
+                c.feasible = False
+                c.notes.append("cannot see far enough to pass")
             self._lead_and_progress(c, ego, v_cap, preds)
             self._rollout_check(c, ego, v_cap, preds)
             self._finish_cost(c)

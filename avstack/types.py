@@ -48,6 +48,7 @@ class Observation:
     agents: List[Agent] = field(default_factory=list)
     lights: List[TrafficLight] = field(default_factory=list)
     speed_limit: float = 13.9  # m/s (50 km/h)
+    images: Optional[np.ndarray] = None  # (n_cams, H, W, 3) uint8 on camera frames, else None
 
 
 @dataclass

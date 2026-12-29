@@ -22,7 +22,8 @@ from avstack.types import Control, Observation, Plan
 class StackConfig:
     lateral: str = "pure_pursuit"  # "pure_pursuit", "stanley" or "lqr"
     planner: str = "lattice"  # "lattice" (lane changes) or "rule" (stays in lane)
-    prediction: str = "cv"  # "static", "cv" or "ctrv"
+    prediction: str = "cv"  # "static", "cv", "ctrv" or "learned"
+    predictor_path: str = ""  # weights for prediction="learned"
     use_prediction: bool = True
     # Stand-in for a real detector until the camera model exists: position noise (m),
     # heading noise (rad) and the chance an agent is missed in a given frame.
@@ -30,16 +31,25 @@ class StackConfig:
     yaw_noise: float = 0.0
     miss_rate: float = 0.0
     track: bool = True  # run noisy detections through the tracker (always on for camera perception)
+    perception: str = "gt"  # "gt" (ground truth, optionally noised) or "camera" (learned BEV model)
+    model_path: str = ""  # weights for perception="camera"
 
 
 class DrivingStack:
-    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0, lanes=(0.0,)):
+    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0, lanes=(0.0,), opposing_lanes=()):
         self.cfg = cfg or StackConfig()
         self.rng = np.random.default_rng(seed + 10_000)
-        self.predictor = KinematicPredictor(model=self.cfg.prediction)
+        if self.cfg.prediction == "learned":
+            from avstack.prediction.learned import LearnedPredictor
+            self.predictor = LearnedPredictor(self.cfg.predictor_path, route)
+        else:
+            self.predictor = KinematicPredictor(model=self.cfg.prediction)
         pcfg = PlannerConfig(use_prediction=self.cfg.use_prediction)
         if self.cfg.planner == "lattice":
-            self.planner = LatticePlanner(route, pcfg, lattice=LatticeConfig(lane_offsets=tuple(lanes)))
+            # Ground truth sees everything; the camera BEV grid ends 44.8 m ahead.
+            rng_m = 44.8 if self.cfg.perception == "camera" else float("inf")
+            self.planner = LatticePlanner(route, pcfg, lattice=LatticeConfig(
+                lane_offsets=tuple(lanes), opposing_lanes=tuple(opposing_lanes), sensor_range=rng_m))
         elif self.cfg.planner == "rule":
             self.planner = RulePlanner(route, pcfg)
         else:
@@ -47,10 +57,24 @@ class DrivingStack:
         self.controller = VehicleController(lateral=self.cfg.lateral)
         self.last_plan: Plan = None
         self.tracker = Tracker(pos_std=max(self.cfg.pos_noise, 0.3))
+        self.bev = None
+        self.last_probs = None
+        if self.cfg.perception == "camera":
+            from avstack.perception.camera_perception import CameraPerception
+            self.bev = CameraPerception(self.cfg.model_path)
+            self.tracker = Tracker(pos_std=0.6, confirm_hits=2, max_misses=6)
+        elif self.cfg.perception != "gt":
+            raise ValueError(f"unknown perception {self.cfg.perception!r}")
 
     def perceive(self, obs: Observation):
-        """Ground truth for now, optionally corrupted to mimic a detector."""
+        """Camera model + tracker, or ground truth optionally corrupted to mimic a detector."""
         c = self.cfg
+        if self.bev is not None:
+            if obs.images is not None:
+                e = obs.ego
+                self.last_probs, dets = self.bev(obs.images, e.x, e.y, e.yaw)
+                self.tracker.update(obs.t, dets)
+            return self.tracker.agents()
         if c.pos_noise == 0 and c.yaw_noise == 0 and c.miss_rate == 0:
             return obs.agents
         out = []
@@ -70,6 +94,8 @@ class DrivingStack:
 
     def step(self, obs: Observation, dt: float) -> Control:
         obs = replace(obs, agents=self.perceive(obs))
+        if hasattr(self.predictor, "ego"):
+            self.predictor.ego = obs.ego
         preds = self.predictor.predict(obs.t, obs.agents)
         self.last_plan = self.planner.plan(obs, preds, dt)
         return self.controller.step(obs.ego, self.last_plan, dt)

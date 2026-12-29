@@ -137,6 +137,7 @@ class Scenario:
     road_left: float = 1.75  # drivable area, metres left of the route centre line
     road_right: float = 1.75
     lanes: tuple = (0.0,)  # lane centres the ego may use, metres left of the route (from the map)
+    opposing_lanes: tuple = ()  # lanes whose traffic drives toward the ego
     time_limit: Optional[float] = None
 
 

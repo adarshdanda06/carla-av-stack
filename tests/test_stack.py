@@ -145,3 +145,49 @@ def test_prediction_matters_for_pedestrians():
     no_pred = [run_episode("pedestrian_crossing", s, StackConfig(use_prediction=False)) for s in range(6)]
     with_pred = [run_episode("pedestrian_crossing", s, StackConfig()) for s in range(6)]
     assert sum(len(r["infractions"]) for r in with_pred) < sum(len(r["infractions"]) for r in no_pred)
+
+
+# ---- perception ---------------------------------------------------------------
+def test_render_and_labels_shapes():
+    from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer, bev_labels
+    from avstack.sim.scenarios import parked_car
+    sc = parked_car(np.random.default_rng(0))
+    raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes)
+    x, y, yaw = sc.route.point_at(60.0)
+    agents = [a.as_agent() for a in sc.agents]
+    imgs = SurroundRenderer(raster).render(x, y, yaw, agents)
+    assert imgs.shape == (4, 64, 128, 3) and imgs.dtype == np.uint8
+    lab = bev_labels(BEVGrid(), raster, x, y, yaw, agents)
+    assert lab[0].sum() > 5  # the parked car lands in the vehicle map
+    assert lab[2].mean() > 0.05  # some road is drivable
+
+
+def test_detect_and_track_a_moving_blob():
+    from avstack.perception.bev_perception import Tracker, detect
+    from avstack.perception.render import BEVGrid
+    grid = BEVGrid()
+    tr = Tracker(pos_std=0.4)
+    for k in range(10):
+        probs = np.zeros((3,) + grid.shape)
+        x = 10.0 + 1.0 * k  # 10 m/s at 10 Hz
+        i, j = grid.to_index(np.array([x - 2, x + 2]), np.array([-1.0, 1.0]))
+        probs[0, i[0]:i[1] + 1, j[0]:j[1] + 1] = 0.9
+        tr.update(0.1 * k, detect(probs, grid, 0.0, 0.0, 0.0))
+    (a,) = tr.agents()
+    assert a.kind == "vehicle"
+    assert a.speed == pytest.approx(10.0, abs=1.5)
+    assert abs(a.yaw) < 0.2
+
+
+def test_learned_predictor_starts_from_constant_velocity():
+    import torch
+    from avstack.prediction.learned import FUT, HIST, N_FEAT, PredictorNet
+    net = PredictorNet()
+    for p in net.net[-1].parameters():
+        torch.nn.init.zeros_(p)  # no learned correction -> pure constant-velocity prior
+    x = torch.zeros(1, N_FEAT)
+    x[0, HIST * 2] = 1.0  # speed feature = 10 m/s
+    out = net(x)[0]
+    assert out.shape == (FUT, 2)
+    assert float(out[-1, 0]) == pytest.approx(10.0 * FUT * 0.2)
+    assert float(out[-1, 1]) == pytest.approx(0.0)

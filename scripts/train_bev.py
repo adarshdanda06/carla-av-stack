@@ -27,6 +27,14 @@ def batches(n, bs, rng):
         yield order[i:i + bs]
 
 
+def dilate_peds(labels: np.ndarray) -> torch.Tensor:
+    """Pedestrians fill about one BEV cell, too few to learn from. Grow them to 3x3 cells;
+    detection still takes the blob centre, so positions stay accurate."""
+    y = torch.from_numpy(labels).float()
+    y[:, 1] = torch.nn.functional.max_pool2d(y[:, 1:2], 3, stride=1, padding=1)[:, 0]
+    return y
+
+
 def to_tensor(imgs: np.ndarray) -> torch.Tensor:
     return torch.from_numpy(imgs).permute(0, 1, 4, 2, 3).float().div_(255.0)
 
@@ -39,7 +47,7 @@ def evaluate(model, X, Y, bs=32):
     losses = []
     for i in range(0, len(X), bs):
         logits = model(to_tensor(X[i:i + bs]))
-        tgt = torch.from_numpy(Y[i:i + bs])
+        tgt = dilate_peds(Y[i:i + bs])
         losses.append(float(bev_loss(logits, tgt)))
         pred = logits.sigmoid() > 0.5
         t = tgt.bool()
@@ -90,12 +98,12 @@ def main():
             imgs = Xtr[b]
             if rng.random() < 0.5:  # brightness jitter on top of the renderer's own
                 imgs = np.clip(imgs.astype(np.float32) * rng.uniform(0.85, 1.15), 0, 255).astype(np.uint8)
-            loss = bev_loss(model(to_tensor(imgs)), torch.from_numpy(Ytr[b]))
+            loss = bev_loss(model(to_tensor(imgs)), dilate_peds(Ytr[b]))
             opt.zero_grad()
             loss.backward()
             opt.step()
             sched.step()
-            tl.append(float(loss))
+            tl.append(float(loss.detach()))
         vl, iou = evaluate(model, Xva, Yva)
         rec = {"epoch": ep + 1, "train_loss": round(float(np.mean(tl)), 4), "val_loss": round(vl, 4),
                "val_iou": iou, "elapsed_s": round(time.time() - t0, 1)}

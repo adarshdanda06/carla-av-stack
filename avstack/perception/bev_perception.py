@@ -28,6 +28,7 @@ class Detection:
     y: float
     yaw: float
     score: float
+    std: float = 0.0  # expected position error, m (0 = use the tracker's default)
 
 
 def detect(probs: np.ndarray, grid: BEVGrid, ego_x: float, ego_y: float, ego_yaw: float,
@@ -52,8 +53,10 @@ def detect(probs: np.ndarray, grid: BEVGrid, ego_x: float, ego_y: float, ego_yaw
                 evals, evecs = np.linalg.eigh(cov)
                 major = evecs[:, np.argmax(evals)]
                 yaw_e = float(np.arctan2(major[1], major[0]))
+            # Camera depth gets worse with distance, so far detections count for less.
+            std = 0.4 + 0.04 * float(np.hypot(ex, ey))
             out.append(Detection(kind, ego_x + c * ex - s * ey, ego_y + s * ex + c * ey,
-                                 wrap_angle(yaw_e + ego_yaw), float(w.max())))
+                                 wrap_angle(yaw_e + ego_yaw), float(w.max()), std))
     return out
 
 
@@ -80,7 +83,9 @@ class Track:
         self.state = F @ self.state
         self.P = F @ self.P @ F.T + G @ G.T * self.q
 
-    def correct(self, x: float, y: float):
+    def correct(self, x: float, y: float, std: float = 0.0):
+        if std > 0:
+            self.R = np.eye(2) * std ** 2
         Hm = np.zeros((2, 4))
         Hm[0, 0] = Hm[1, 1] = 1.0
         innov = np.array([x, y]) - Hm @ self.state
@@ -130,7 +135,7 @@ class Tracker:
             used_t.add(ti)
             used_d.add(di)
             tr, d = self.tracks[ti], dets[di]
-            tr.correct(d.x, d.y)
+            tr.correct(d.x, d.y, d.std)
             if tr.speed > 1.5:
                 tr.yaw = float(np.arctan2(tr.state[3], tr.state[2]))
             else:  # blob axis, flipped to stay near the last heading
@@ -145,7 +150,7 @@ class Tracker:
         for di, d in enumerate(dets):
             if di not in used_d:
                 self.tracks[self._next_id] = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t,
-                                                   self.pos_std, self.accel_std)
+                                                   d.std or self.pos_std, self.accel_std)
                 self._next_id += 1
 
     def agents(self) -> List[Agent]:

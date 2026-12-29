@@ -90,7 +90,7 @@ class LSSLite(nn.Module):
 
 
 def bev_loss(logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    pos_weight = torch.tensor([4.0, 10.0, 1.0][: logits.shape[1]], device=logits.device).view(1, -1, 1, 1)
+    pos_weight = torch.tensor([4.0, 20.0, 1.0][: logits.shape[1]], device=logits.device).view(1, -1, 1, 1)
     return F.binary_cross_entropy_with_logits(logits, target.float(), pos_weight=pos_weight)
 
 

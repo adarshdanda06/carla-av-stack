@@ -40,6 +40,7 @@ ABLATIONS = {
     "ctrv_prediction": StackConfig(prediction="ctrv"),
     "no_prediction": StackConfig(use_prediction=False),
     "noisy_perception": StackConfig(pos_noise=0.5, yaw_noise=0.15, miss_rate=0.1),
+    "noisy_perception_no_tracker": StackConfig(pos_noise=0.5, yaw_noise=0.15, miss_rate=0.1, track=False),
     "noisy_perception_ctrv": StackConfig(prediction="ctrv", pos_noise=0.5, yaw_noise=0.15, miss_rate=0.1),
 }
 
@@ -68,9 +69,25 @@ def main():
     ap.add_argument("--ablation", action="store_true", help="run every config in ABLATIONS")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs"))
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 0))
+    ap.add_argument("--configs", nargs="*", help="subset of ABLATIONS to run (default: baseline, or all with --ablation)")
+    ap.add_argument("--bev-model", help="weights for the camera-to-BEV model; adds the camera_bev config")
+    ap.add_argument("--predictor", help="weights for the learned predictor; adds learned_prediction configs")
     args = ap.parse_args()
 
-    configs = ABLATIONS if args.ablation else {"baseline": ABLATIONS["baseline"]}
+    if args.bev_model:
+        ABLATIONS["camera_bev"] = StackConfig(perception="camera", model_path=os.path.abspath(args.bev_model))
+    if args.predictor:
+        pp = os.path.abspath(args.predictor)
+        ABLATIONS["learned_prediction"] = StackConfig(prediction="learned", predictor_path=pp)
+        ABLATIONS["noisy_perception_learned"] = StackConfig(prediction="learned", predictor_path=pp, pos_noise=0.5,
+                                                            yaw_noise=0.15, miss_rate=0.1)
+        if args.bev_model:
+            ABLATIONS["camera_bev_learned"] = StackConfig(perception="camera", model_path=os.path.abspath(args.bev_model),
+                                                          prediction="learned", predictor_path=pp)
+    if args.configs:
+        configs = {k: ABLATIONS[k] for k in args.configs}
+    else:
+        configs = ABLATIONS if args.ablation else {"baseline": ABLATIONS["baseline"]}
     stamp = time.strftime("%Y%m%d-%H%M%S")
     chash = code_hash()
     run_id = f"{stamp}-bench-{hashlib.sha1((stamp + chash).encode()).hexdigest()[:6]}"
@@ -91,7 +108,8 @@ def main():
             groups[(r["config"], r["scenario"])].append(r)
 
     fields = ["config", "scenario", "ability", "driving_score", "route_completion", "infraction_penalty",
-              "success_rate", "collisions", "red_lights", "mean_speed", "max_jerk", "max_lat_accel", "mean_lat_error"]
+              "success_rate", "collisions", "red_lights", "mean_speed", "max_jerk", "max_lat_accel", "mean_lat_error",
+              "det_recall", "det_precision"]
     rows = []
     for (name, sc), rs in groups.items():
         rows.append({
@@ -106,6 +124,8 @@ def main():
             "max_jerk": round(np.mean([r["max_jerk"] for r in rs]), 2),
             "max_lat_accel": round(np.mean([r["max_lat_accel"] for r in rs]), 2),
             "mean_lat_error": round(np.mean([r["mean_lat_error"] for r in rs]), 3),
+            "det_recall": round(np.mean([r["det_recall"] for r in rs]), 3) if "det_recall" in rs[0] else "",
+            "det_precision": round(np.mean([r["det_precision"] for r in rs]), 3) if "det_precision" in rs[0] else "",
         })
     with open(os.path.join(out, "summary.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)

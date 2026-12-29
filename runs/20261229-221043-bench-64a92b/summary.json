@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "camera_bev": {
+    "driving_score": 87.1,
+    "success_rate": 78.8,
+    "collisions": 7,
+    "episodes": 80
+  },
+  "camera_bev_learned": {
+    "driving_score": 88.48,
+    "success_rate": 82.5,
+    "collisions": 4,
+    "episodes": 80
+  }
+}

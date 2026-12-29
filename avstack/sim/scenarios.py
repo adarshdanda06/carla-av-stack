@@ -107,7 +107,7 @@ def parked_car_oncoming(rng: np.random.Generator) -> Scenario:
     oncoming = [FrenetAgent(10 + k, route, s=first + k * float(rng.uniform(25, 40)), d=LANE,
                             speed=float(rng.uniform(9, 12)), direction=-1) for k in range(3)]
     return Scenario("parked_car_oncoming", "overtaking", route, agents=[parked] + oncoming,
-                    road_left=LANE + 1.75, lanes=(0.0, LANE), time_limit=70)
+                    road_left=LANE + 1.75, lanes=(0.0, LANE), opposing_lanes=(LANE,), time_limit=70)
 
 
 def stop_and_go(rng: np.random.Generator) -> Scenario:

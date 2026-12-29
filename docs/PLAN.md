@@ -24,16 +24,17 @@ ablation table that shows what each module is worth.
    as a leaderboard agent that reads ground-truth actors and the route ("privileged
    perception"). Scores on Dev10, then all 220 routes. This is the upper bound for
    the camera stack.
-3. **Camera perception into BEV (in progress).** Built first on synthetic surround
+3. **Camera perception into BEV (done on synthetic cameras).** Built on surround
    cameras rendered from the toy world (`avstack/perception/render.py`), since this
-   machine can't download public driving data. Then retrain on Bench2Drive data. Train a camera-to-BEV model (Lift-Splat-Shoot
+   machine can't download public driving data. Next: retrain on Bench2Drive data on a
+   GPU machine, and extend the forward range for overtaking. Train a camera-to-BEV model (Lift-Splat-Shoot
    style: per-camera depth distribution, lift features to 3D, splat to a BEV grid,
    heads for vehicles, pedestrians and drivable area) on Bench2Drive data. Track
    detections over time. Report BEV IoU / detection numbers and the closed-loop drop
    versus privileged perception.
-4. **Better prediction, planning and control.** Learned trajectory prediction from
-   BEV history; a sampling (lattice) planner with lane changes so the stack can
-   overtake (fixes `parked_car`); MPC as a third controller.
+4. **Better prediction, planning and control (mostly done).** Learned trajectory
+   prediction (done), lattice planner with lane changes (done), LQR controller (done).
+   Still open: traffic lights from cameras, and an MPC controller.
 5. **Benchmark and write-up.** Full 220 routes, ablation table (perception source,
    prediction model, planner, controller), failure analysis by ability, demo video.
 
