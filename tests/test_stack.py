@@ -86,18 +86,59 @@ def test_driving_score_penalties():
 
 
 # ---- closed loop ------------------------------------------------------------
-@pytest.mark.parametrize("name", [n for n in SCENARIOS if n != "parked_car"])
+@pytest.mark.parametrize("name", list(SCENARIOS))
 def test_baseline_clears_scenarios(name):
     r = run_episode(name, seed=0, cfg=StackConfig())
     assert r["infractions"] == [], r["infractions"]
     assert r["route_completion"] == 100.0
 
 
-def test_parked_car_blocks_baseline_without_crash():
-    # Known gap: the baseline cannot change lanes yet, so it stops safely and gets stuck.
-    r = run_episode("parked_car", seed=0, cfg=StackConfig())
+def test_rule_planner_stops_behind_parked_car():
+    # The in-lane planner can't pass, so it stops safely and is ended as blocked.
+    r = run_episode("parked_car", seed=0, cfg=StackConfig(planner="rule"))
     assert r["infractions"] == []
     assert r["end_reason"] == "agent_blocked"
+
+
+def test_lattice_waits_for_oncoming_then_returns_to_lane():
+    r = run_episode("parked_car_oncoming", seed=1, cfg=StackConfig(), keep_trace=True)
+    assert r["infractions"] == []
+    reasons = [p["reason"] for p in r["trace"]]
+    first_change = next(p["t"] for p in r["trace"] if p["reason"].startswith("lane_change_to_+3.5"))
+    assert first_change > 10.0  # oncoming cars go by first
+    assert abs(r["trace"][-1]["d"]) < 0.3  # back in its own lane at the end
+    assert any(x.startswith("lane_change_to_+0.0") for x in reasons)
+
+
+def test_quintic_offset_boundary_conditions():
+    from avstack.planning.lattice_planner import quintic_offset
+    u = np.array([0.0, 1e-3, 20.0, 25.0])
+    d = quintic_offset(u, 0.0, 0.0, 3.5, 20.0)
+    assert d[0] == pytest.approx(0.0) and d[2] == pytest.approx(3.5) and d[3] == pytest.approx(3.5)
+
+
+def test_lqr_holds_a_circle():
+    from avstack.control.controllers import LQRLateral
+    from avstack.sim.toyworld import EgoDynamics, step_ego
+    from avstack.types import Control
+    R = 30.0
+    th = np.linspace(-np.pi / 2, np.pi, 400)
+    path = Polyline(np.stack([R * np.cos(th), R + R * np.sin(th)], 1))
+    ctrl, e = LQRLateral(), EgoState(x=0, y=0, yaw=0, speed=6)
+    for _ in range(200):
+        e = step_ego(e, Control(throttle=0.04, steer=ctrl.steer_angle(e, path) / 0.6), 0.05, EgoDynamics())
+        e.speed = 6.0
+    assert abs(path.project(e.x, e.y)[1]) < 0.5
+
+
+def test_carla_frame_conversion():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "carla_agent"))
+    from convert import avstack_steer_to_carla, carla_to_xy, carla_yaw_to_rad
+    # CARLA yaw +90 deg points along +y (to the right/south), which is -y in avstack.
+    yaw = carla_yaw_to_rad(90.0)
+    assert np.sin(yaw) == pytest.approx(-1.0)
+    assert carla_to_xy(3.0, 4.0) == (3.0, -4.0)
+    assert avstack_steer_to_carla(0.2) == -0.2  # avstack left = CARLA negative steer
 
 
 def test_prediction_matters_for_pedestrians():

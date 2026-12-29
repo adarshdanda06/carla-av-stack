@@ -12,3 +12,4 @@ venv/
 *.zip
 *.ckpt
 runs/**/sft.jsonl
+data/

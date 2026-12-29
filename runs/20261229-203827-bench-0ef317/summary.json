@@ -1,0 +1,50 @@
+{
+  "baseline": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "rule_planner": {
+    "driving_score": 83.04,
+    "success_rate": 75.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "stanley": {
+    "driving_score": 99.66,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "lqr": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "ctrv_prediction": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 80
+  },
+  "no_prediction": {
+    "driving_score": 96.25,
+    "success_rate": 92.5,
+    "collisions": 6,
+    "episodes": 80
+  },
+  "noisy_perception": {
+    "driving_score": 87.55,
+    "success_rate": 86.2,
+    "collisions": 31,
+    "episodes": 80
+  },
+  "noisy_perception_ctrv": {
+    "driving_score": 79.83,
+    "success_rate": 73.8,
+    "collisions": 23,
+    "episodes": 80
+  }
+}

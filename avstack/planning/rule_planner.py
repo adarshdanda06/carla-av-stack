@@ -75,8 +75,11 @@ class RulePlanner:
         return float(min(limit, reachable.min()))
 
     # ---- conflicts with other agents ---------------------------------------
-    def _lead_from_predictions(self, ego: EgoState, s_ego: float,
-                               preds: List[PredictedTrajectory]) -> Tuple[Optional[float], float, Optional[int]]:
+    def _lead_from_predictions(self, ego: EgoState, s_ego: float, preds: List[PredictedTrajectory],
+                               path: Polyline = None) -> Tuple[Optional[float], float, Optional[int]]:
+        """Nearest conflicting object along ``path`` (the route if None): gap, speed along path, id."""
+        path = path or self.route
+        hint = self._hint if path is self.route else None
         best_gap, best_v, best_id = None, 0.0, None
         half_corr = ego.width / 2 + self.cfg.corridor_margin
         v_roll = max(ego.speed, self.cfg.min_rollout_speed)
@@ -86,10 +89,10 @@ class RulePlanner:
             xy = np.vstack([[a.x, a.y], p.xy]) if self.cfg.use_prediction else np.array([[a.x, a.y]])
             yaws = np.concatenate([[a.yaw], p.yaw]) if self.cfg.use_prediction else np.array([a.yaw])
             for t, (x, y), yaw in zip(times, xy, yaws):
-                s, d, _ = self.route.project(x, y, hint=self._hint, window=400)
-                if s <= s_ego or s > s_ego + 80.0:
+                s, d, _ = path.project(x, y, hint=hint, window=400)
+                if s <= s_ego or s > s_ego + 80.0 or s >= path.length - 0.01:
                     continue
-                _, _, ryaw = self.route.point_at(s)
+                _, _, ryaw = path.point_at(s)
                 rel = wrap_angle(yaw - ryaw)
                 half_lat = 0.5 * (abs(a.width * np.cos(rel)) + abs(a.length * np.sin(rel)))
                 half_lon = 0.5 * (abs(a.length * np.cos(rel)) + abs(a.width * np.sin(rel)))

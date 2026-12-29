@@ -11,6 +11,8 @@ import numpy as np
 
 from avstack.control.controllers import VehicleController
 from avstack.geometry import Polyline
+from avstack.perception.bev_perception import Detection, Tracker
+from avstack.planning.lattice_planner import LatticeConfig, LatticePlanner
 from avstack.planning.rule_planner import PlannerConfig, RulePlanner
 from avstack.prediction.kinematic import KinematicPredictor
 from avstack.types import Control, Observation, Plan
@@ -18,7 +20,8 @@ from avstack.types import Control, Observation, Plan
 
 @dataclass
 class StackConfig:
-    lateral: str = "pure_pursuit"  # or "stanley"
+    lateral: str = "pure_pursuit"  # "pure_pursuit", "stanley" or "lqr"
+    planner: str = "lattice"  # "lattice" (lane changes) or "rule" (stays in lane)
     prediction: str = "cv"  # "static", "cv" or "ctrv"
     use_prediction: bool = True
     # Stand-in for a real detector until the camera model exists: position noise (m),
@@ -26,16 +29,24 @@ class StackConfig:
     pos_noise: float = 0.0
     yaw_noise: float = 0.0
     miss_rate: float = 0.0
+    track: bool = True  # run noisy detections through the tracker (always on for camera perception)
 
 
 class DrivingStack:
-    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0):
+    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0, lanes=(0.0,)):
         self.cfg = cfg or StackConfig()
         self.rng = np.random.default_rng(seed + 10_000)
         self.predictor = KinematicPredictor(model=self.cfg.prediction)
-        self.planner = RulePlanner(route, PlannerConfig(use_prediction=self.cfg.use_prediction))
+        pcfg = PlannerConfig(use_prediction=self.cfg.use_prediction)
+        if self.cfg.planner == "lattice":
+            self.planner = LatticePlanner(route, pcfg, lattice=LatticeConfig(lane_offsets=tuple(lanes)))
+        elif self.cfg.planner == "rule":
+            self.planner = RulePlanner(route, pcfg)
+        else:
+            raise ValueError(f"unknown planner {self.cfg.planner!r}")
         self.controller = VehicleController(lateral=self.cfg.lateral)
         self.last_plan: Plan = None
+        self.tracker = Tracker(pos_std=max(self.cfg.pos_noise, 0.3))
 
     def perceive(self, obs: Observation):
         """Ground truth for now, optionally corrupted to mimic a detector."""
@@ -49,7 +60,13 @@ class DrivingStack:
             dx, dy = self.rng.normal(0, c.pos_noise, 2)
             out.append(replace(a, x=a.x + dx, y=a.y + dy, yaw=a.yaw + self.rng.normal(0, c.yaw_noise),
                                speed=max(0.0, a.speed + self.rng.normal(0, c.pos_noise))))
-        return out
+        if not c.track:
+            return out
+        # A real detector gives no ids or speeds: keep only class, position and heading, then track.
+        kind = {"static": "vehicle"}
+        dets = [Detection(kind.get(a.kind, a.kind), a.x, a.y, a.yaw, 1.0) for a in out]
+        self.tracker.update(obs.t, dets)
+        return self.tracker.agents()
 
     def step(self, obs: Observation, dt: float) -> Control:
         obs = replace(obs, agents=self.perceive(obs))

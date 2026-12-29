@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import multiprocessing as mp
 import hashlib
 import json
 import os
@@ -32,8 +33,10 @@ from avstack.sim.scenarios import SCENARIOS  # noqa: E402
 from avstack.stack import StackConfig  # noqa: E402
 
 ABLATIONS = {
-    "baseline": StackConfig(),
+    "baseline": StackConfig(),  # lattice planner, pure pursuit, constant-velocity prediction
+    "rule_planner": StackConfig(planner="rule"),
     "stanley": StackConfig(lateral="stanley"),
+    "lqr": StackConfig(lateral="lqr"),
     "ctrv_prediction": StackConfig(prediction="ctrv"),
     "no_prediction": StackConfig(use_prediction=False),
     "noisy_perception": StackConfig(pos_noise=0.5, yaw_noise=0.15, miss_rate=0.1),
@@ -51,12 +54,20 @@ def code_hash() -> str:
     return h.hexdigest()[:10]
 
 
+def _job(args):
+    name, cfg, sc, seed = args
+    r = run_episode(sc, seed, cfg)
+    r["config"] = name
+    return r
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--scenarios", nargs="*", default=list(SCENARIOS))
     ap.add_argument("--ablation", action="store_true", help="run every config in ABLATIONS")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs"))
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 0))
     args = ap.parse_args()
 
     configs = ABLATIONS if args.ablation else {"baseline": ABLATIONS["baseline"]}
@@ -72,14 +83,12 @@ def main():
 
     t0 = time.time()
     groups = defaultdict(list)
-    with open(os.path.join(out, "episodes.jsonl"), "w") as f:
-        for name, cfg in configs.items():
-            for sc in args.scenarios:
-                for seed in range(args.seeds):
-                    r = run_episode(sc, seed, cfg)
-                    r["config"] = name
-                    f.write(json.dumps(r) + "\n")
-                    groups[(name, sc)].append(r)
+    jobs = [(name, cfg, sc, seed) for name, cfg in configs.items() for sc in args.scenarios
+            for seed in range(args.seeds)]
+    with mp.Pool(args.workers) as pool, open(os.path.join(out, "episodes.jsonl"), "w") as f:
+        for r in pool.imap(_job, jobs, chunksize=2):
+            f.write(json.dumps(r) + "\n")
+            groups[(r["config"], r["scenario"])].append(r)
 
     fields = ["config", "scenario", "ability", "driving_score", "route_completion", "infraction_penalty",
               "success_rate", "collisions", "red_lights", "mean_speed", "max_jerk", "max_lat_accel", "mean_lat_error"]

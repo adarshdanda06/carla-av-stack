@@ -58,8 +58,9 @@ class FrenetAgent:
 
     def __init__(self, id: int, route: Polyline, s: float, d: float, speed: float,
                  behavior: Callable[["FrenetAgent", WorldView], None] = None,
-                 kind: str = "vehicle", length: float = 4.6, width: float = 1.9):
+                 kind: str = "vehicle", length: float = 4.6, width: float = 1.9, direction: int = 1):
         self.id, self.route, self.kind = id, route, kind
+        self.direction = direction  # -1 drives against the route (oncoming traffic)
         self.s, self.d, self.speed = s, d, speed
         self.target_speed, self.target_d = speed, d
         self.max_accel, self.max_decel, self.lat_speed = 3.0, 7.0, 1.0
@@ -76,13 +77,15 @@ class FrenetAgent:
         dd = np.clip(self.target_d - self.d, -self.lat_speed * dt, self.lat_speed * dt)
         self._d_dot = dd / dt
         self.d += dd
-        self.s += self.speed * dt
+        self.s += self.direction * self.speed * dt
 
     def as_agent(self) -> Agent:
         x, y, yaw = self.route.point_at(self.s)
         x -= self.d * np.sin(yaw)
         y += self.d * np.cos(yaw)
         heading = yaw + np.arctan2(self._d_dot, max(self.speed, 0.5))
+        if self.direction < 0:
+            heading = yaw + np.pi
         return Agent(self.id, self.kind, x, y, heading, self.speed, self.length, self.width)
 
 
@@ -133,6 +136,7 @@ class Scenario:
     ego_start_s: float = 5.0
     road_left: float = 1.75  # drivable area, metres left of the route centre line
     road_right: float = 1.75
+    lanes: tuple = (0.0,)  # lane centres the ego may use, metres left of the route (from the map)
     time_limit: Optional[float] = None
 
 
@@ -158,7 +162,7 @@ class ToyWorld:
     def visible_agents(self):
         """Agents still on the map. Vehicles that drive past the route end despawn, as in CARLA."""
         return [a.as_agent() for a in self.sc.agents
-                if not (isinstance(a, FrenetAgent) and a.s > self.sc.route.length)]
+                if not (isinstance(a, FrenetAgent) and (a.s > self.sc.route.length or a.s < 0))]
 
     def step(self, u: Control):
         view = WorldView(t=self.t, ego_s=self.ego_s(), ego_speed=self.ego.speed)

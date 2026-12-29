@@ -88,6 +88,57 @@ class Stanley:
         return float(np.clip(heading_err + cross, -self.max_steer, self.max_steer))
 
 
+class LQRLateral:
+    """LQR on the kinematic lateral error model, plus curvature feedforward.
+
+    State x = [lateral error e, heading error psi], input = road-wheel angle delta:
+        e[k+1]   = e[k] + v*dt*psi[k]
+        psi[k+1] = psi[k] + v*dt/L*delta[k] - v*dt*kappa
+    The gain is recomputed for the current speed by iterating the Riccati equation.
+    Curvature feedforward is read slightly ahead of the car to make up for steering lag.
+    """
+
+    def __init__(self, q_lat: float = 5.0, q_yaw: float = 3.0, r: float = 4.0, dt: float = 0.05,
+                 preview: float = 0.25, max_steer: float = 0.6):
+        self.Q = np.diag([q_lat, q_yaw])
+        self.R = r
+        self.dt = dt
+        self.preview = preview
+        self.max_steer = max_steer
+        self._cache = {}
+
+    def gain(self, v: float, L: float) -> np.ndarray:
+        key = round(max(v, 0.5), 1)
+        if key in self._cache:
+            return self._cache[key]
+        A = np.array([[1.0, key * self.dt], [0.0, 1.0]])
+        B = np.array([[0.0], [key * self.dt / L]])
+        P = self.Q.copy()
+        for _ in range(500):
+            K = np.linalg.solve(self.R + B.T @ P @ B, B.T @ P @ A)
+            P_new = self.Q + A.T @ P @ (A - B @ K)
+            if np.max(np.abs(P_new - P)) < 1e-9:
+                P = P_new
+                break
+            P = P_new
+        K = np.linalg.solve(self.R + B.T @ P @ B, B.T @ P @ A)
+        self._cache[key] = K
+        return K
+
+    def steer_angle(self, ego: EgoState, path: Polyline) -> float:
+        # Errors at the car's centre; curvature read a little ahead to make up for steering lag.
+        s, lat, _ = path.project(ego.x, ego.y)
+        _, _, path_yaw = path.point_at(s)
+        psi = wrap_angle(ego.yaw - path_yaw)
+        s_ff = s + self.preview * ego.speed
+        i = min(int(np.searchsorted(path.s, s_ff)), len(path.s) - 1)
+        j0, j1 = max(i - 4, 0), min(i + 4, len(path.yaw) - 1)
+        kappa = 0.0 if j1 == j0 else wrap_angle(path.yaw[j1] - path.yaw[j0]) / (path.s[j1] - path.s[j0])
+        K = self.gain(ego.speed, ego.wheelbase)
+        delta = float(-(K @ np.array([lat, psi]))[0]) + np.arctan(ego.wheelbase * kappa)
+        return float(np.clip(delta, -self.max_steer, self.max_steer))
+
+
 class VehicleController:
     """Combines a speed PID with a lateral controller. Output matches carla.VehicleControl."""
 
@@ -98,6 +149,8 @@ class VehicleController:
             self.lat = PurePursuit(max_steer=max_steer)
         elif lateral == "stanley":
             self.lat = Stanley(max_steer=max_steer)
+        elif lateral == "lqr":
+            self.lat = LQRLateral(max_steer=max_steer)
         else:
             raise ValueError(f"unknown lateral controller {lateral!r}")
 
