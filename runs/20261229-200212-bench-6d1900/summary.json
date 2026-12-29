@@ -1,0 +1,38 @@
+{
+  "baseline": {
+    "driving_score": 90.6,
+    "success_rate": 85.7,
+    "collisions": 0,
+    "episodes": 70
+  },
+  "stanley": {
+    "driving_score": 90.6,
+    "success_rate": 85.7,
+    "collisions": 0,
+    "episodes": 70
+  },
+  "ctrv_prediction": {
+    "driving_score": 90.6,
+    "success_rate": 85.7,
+    "collisions": 0,
+    "episodes": 70
+  },
+  "no_prediction": {
+    "driving_score": 85.17,
+    "success_rate": 74.3,
+    "collisions": 8,
+    "episodes": 70
+  },
+  "noisy_perception": {
+    "driving_score": 90.6,
+    "success_rate": 85.7,
+    "collisions": 0,
+    "episodes": 70
+  },
+  "noisy_perception_ctrv": {
+    "driving_score": 89.89,
+    "success_rate": 84.3,
+    "collisions": 1,
+    "episodes": 70
+  }
+}
