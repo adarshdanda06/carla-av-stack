@@ -38,7 +38,8 @@ class StackConfig:
 
 
 class DrivingStack:
-    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0, lanes=(0.0,), opposing_lanes=()):
+    def __init__(self, route: Polyline, cfg: StackConfig = None, seed: int = 0, lanes=(0.0,), opposing_lanes=(),
+                 crossing_lanes=()):
         self.cfg = cfg or StackConfig()
         self.rng = np.random.default_rng(seed + 10_000)
         if self.cfg.prediction == "learned":
@@ -59,6 +60,9 @@ class DrivingStack:
             self.planner = RulePlanner(route, pcfg)
         else:
             raise ValueError(f"unknown planner {self.cfg.planner!r}")
+        self.planner.crossing_lanes = list(crossing_lanes)
+        if self.cfg.perception == "camera":
+            self.planner.sensor_range = 160.0 if self.cfg.longrange_model_path else 44.8
         self.controller = VehicleController(lateral=self.cfg.lateral)
         self.last_plan: Plan = None
         self.tracker = Tracker(pos_std=max(self.cfg.pos_noise, 0.3))

@@ -46,7 +46,7 @@ def record(args):
         e, ag = world.ego, world.visible_agents()
         props = [p for l in obs.lights for p in light_props(sc.route, l.stop_s, l.state, sc.road_right)]
         X.append(tele.render(e.x, e.y, e.yaw, ag, rng, props=props)[0])
-        Y.append(lane_labels(sc.route, world.ego_s(), ag))
+        Y.append(lane_labels(sc.route, world.ego_s(), ag, e))
     return X, Y
 
 
@@ -54,8 +54,9 @@ def to_tensor(x):
     return torch.from_numpy(x).permute(0, 3, 1, 2).float().div_(255.0)
 
 
-def score(p, y, tol=1):
-    """Hit rate and false-alarm rate beyond MIN_RANGE, allowing +-tol bins of slack."""
+def score(p, y, tol=2):
+    """Hit rate and false-alarm rate beyond MIN_RANGE, allowing +-tol bins (10 m) of slack,
+    since a car 100 m away is only a few pixels tall and its range is uncertain."""
     first = int(MIN_RANGE // BIN)
     pred = p[..., first:] > 0.5
     true = y[..., first:].astype(bool)

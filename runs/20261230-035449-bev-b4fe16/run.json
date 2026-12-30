@@ -1,0 +1,17 @@
+{
+  "run_id": "20261230-035449-bev-b4fe16",
+  "data": "bev_v3.npz",
+  "init": "20261230-023854-bev-cee0ed",
+  "train_frames": 5391,
+  "val_frames": 851,
+  "params": 523217,
+  "args": {
+    "data": "/home/claude/data/bev_v3.npz",
+    "epochs": 5,
+    "bs": 16,
+    "lr": 0.0008,
+    "threads": 2,
+    "init": "runs/20261230-023854-bev-cee0ed/bev.pt",
+    "out": "/mnt/attach/project-files/projects/carla-stack/runs"
+  }
+}

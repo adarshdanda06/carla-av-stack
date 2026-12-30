@@ -1,0 +1,5 @@
+{"epoch": 1, "train_loss": 0.011, "val_loss": 0.0059, "val_iou": {"vehicle": 0.555, "pedestrian": 0.3262, "drivable": 0.9683}, "elapsed_s": 241.3}
+{"epoch": 2, "train_loss": 0.0083, "val_loss": 0.0052, "val_iou": {"vehicle": 0.5428, "pedestrian": 0.3267, "drivable": 0.9747}, "elapsed_s": 471.5}
+{"epoch": 3, "train_loss": 0.0067, "val_loss": 0.0043, "val_iou": {"vehicle": 0.6274, "pedestrian": 0.3776, "drivable": 0.9791}, "elapsed_s": 703.0}
+{"epoch": 4, "train_loss": 0.0055, "val_loss": 0.0041, "val_iou": {"vehicle": 0.6333, "pedestrian": 0.4079, "drivable": 0.9813}, "elapsed_s": 925.2}
+{"epoch": 5, "train_loss": 0.0047, "val_loss": 0.0041, "val_iou": {"vehicle": 0.6407, "pedestrian": 0.429, "drivable": 0.9817}, "elapsed_s": 1163.8}

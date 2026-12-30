@@ -24,12 +24,21 @@ N_BINS = 32  # 0 to 160 m
 MIN_RANGE = 40.0  # nearer than this the BEV model is better; ignore long-range hits there
 
 
-def lane_labels(route: Polyline, s_ego: float, agents) -> np.ndarray:
-    """(len(LANES), N_BINS) 0/1 targets: a vehicle centre in that lane and distance bin."""
+HALF_FOV = np.radians(14.0)  # just inside the tele camera's 30 degree view
+
+
+def lane_labels(route: Polyline, s_ego: float, agents, ego=None) -> np.ndarray:
+    """(len(LANES), N_BINS) 0/1 targets: a vehicle centre in that lane and distance bin.
+    With ``ego`` given, only vehicles inside the tele camera's view count, so the network is
+    never asked about cars around a bend that the camera can't see."""
     y = np.zeros((len(LANES), N_BINS), dtype=np.uint8)
     for a in agents:
         if a.kind == "pedestrian":
             continue
+        if ego is not None:
+            bearing = np.arctan2(a.y - ego.y, a.x - ego.x) - ego.yaw
+            if abs((bearing + np.pi) % (2 * np.pi) - np.pi) > HALF_FOV:
+                continue
         s, d, _ = route.project(a.x, a.y)
         ahead = s - s_ego
         if not 0.0 < ahead < BIN * N_BINS:

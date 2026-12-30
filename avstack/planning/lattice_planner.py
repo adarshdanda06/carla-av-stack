@@ -67,6 +67,7 @@ class LatticePlanner(RulePlanner):
                  lattice: LatticeConfig = None):
         super().__init__(route, cfg, idm)
         self.lat = lattice or LatticeConfig()
+        self.sensor_range = self.lat.sensor_range
         self.committed_d = 0.0
         self._last_switch_t = -1e9
         self.last_candidates: List[Candidate] = []

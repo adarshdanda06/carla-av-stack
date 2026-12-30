@@ -39,7 +39,8 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
     rng = np.random.default_rng(seed)
     sc = SCENARIOS[scenario_name](rng)
     world = ToyWorld(sc, dt=dt)
-    stack = DrivingStack(sc.route, cfg, seed=seed, lanes=sc.lanes, opposing_lanes=sc.opposing_lanes)
+    stack = DrivingStack(sc.route, cfg, seed=seed, lanes=sc.lanes, opposing_lanes=sc.opposing_lanes,
+                         crossing_lanes=[r[0] for r in sc.extra_roads])
     mon = InfractionMonitor(route_length=sc.route.length, road_left=sc.road_left, road_right=sc.road_right)
     time_limit = sc.time_limit or (sc.route.length / 2.0 + 30.0)
 

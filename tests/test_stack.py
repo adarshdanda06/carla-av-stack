@@ -251,3 +251,19 @@ def test_longrange_labels_and_shapes():
     assert y.shape == (len(LANES), N_BINS) and y.sum() == 2
     assert y[0, int(62 // BIN)] == 1 and y[1, int(120 // BIN)] == 1
     assert LongRangeNet()(torch.zeros(2, 3, 96, 192)).shape == (2, len(LANES), N_BINS)
+
+
+def test_phantom_car_beyond_sensor_range_makes_the_turn_wait():
+    from avstack.planning.rule_planner import RulePlanner
+    from avstack.sim.scenarios import unprotected_left
+    sc = unprotected_left(np.random.default_rng(0))
+    planner = RulePlanner(sc.route)
+    planner.crossing_lanes = [r[0] for r in sc.extra_roads]
+    x, y, yaw = sc.route.point_at(58.0)
+    ego = EgoState(x=x, y=y, yaw=yaw, speed=0.0)
+    planner._hint = sc.route.project(x, y)[2]
+    assert planner._crossing_gap(ego, 58.0, [], 13.9) is None  # ground truth: nothing there, go
+    planner.sensor_range = 44.8  # short-range camera: assume a car could be hiding just beyond
+    assert planner._crossing_gap(ego, 58.0, [], 13.9) is not None
+    planner.sensor_range = 160.0  # long-range view: the approach is visible, go
+    assert planner._crossing_gap(ego, 58.0, [], 13.9) is None

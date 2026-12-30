@@ -60,6 +60,8 @@ class RulePlanner:
         self.idm = idm or IDMParams()
         self._hint = 0
         self._curve_speed = self._precompute_curve_speed()
+        self.crossing_lanes = []  # Polylines of crossing lanes from the map, in their driving direction
+        self.sensor_range = float("inf")  # how far perception can see, m
 
     def _precompute_curve_speed(self) -> np.ndarray:
         dyaw = np.gradient(np.unwrap(self.route.yaw))
@@ -148,6 +150,27 @@ class RulePlanner:
             return (-v0 + np.sqrt(v0 ** 2 + 2 * a * dist)) / a
         return (v_max - v0) / a + (dist - d_acc) / v_max
 
+    def _phantoms(self, ego: EgoState, speed: float):
+        """Occlusion-aware gap acceptance: on each crossing lane, assume an unseen car just
+        beyond what our sensors can see, driving at the speed limit toward our path. With
+        ground truth (infinite range) there are none; with a short-range camera the car waits."""
+        if not np.isfinite(self.sensor_range):
+            return []
+        from avstack.types import Agent
+        out = []
+        for k, lane in enumerate(self.crossing_lanes):
+            dist = np.hypot(lane.xy[:, 0] - ego.x, lane.xy[:, 1] - ego.y)
+            i_near = int(np.argmin(dist))
+            if dist[i_near] > 40.0:
+                continue  # this crossing is not close yet
+            upstream = np.where((np.arange(len(dist)) < i_near) & (dist >= self.sensor_range))[0]
+            if len(upstream) == 0:
+                continue  # we can see the whole approach
+            i = int(upstream[-1])
+            out.append(Agent(-1000 - k, "vehicle", float(lane.xy[i, 0]), float(lane.xy[i, 1]),
+                             float(lane.yaw[i]), max(speed, 8.0), 4.6, 1.9))
+        return out
+
     def _crossing_gap(self, ego: EgoState, s_ego: float, agents, v_cap: float) -> Optional[float]:
         """Gap acceptance for crossing traffic.
 
@@ -158,6 +181,7 @@ class RulePlanner:
         Returns the gap to the nearest stopping point, or None.
         """
         best = None
+        agents = list(agents) + self._phantoms(ego, v_cap)
         sl = slice(max(self._hint - 10, 0), min(self._hint + 200, len(self.route.s)))
         pts, ss, yaws = self.route.xy[sl], self.route.s[sl], self.route.yaw[sl]
         nose = s_ego + ego.length / 2
