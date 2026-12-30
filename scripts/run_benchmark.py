@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--bev-model", help="weights for the camera-to-BEV model; adds the camera_bev config")
     ap.add_argument("--predictor", help="weights for the learned predictor; adds learned_prediction configs")
     ap.add_argument("--light-model", help="traffic-light classifier; with --bev-model and --predictor adds camera_full")
+    ap.add_argument("--longrange-model", help="tele lane-occupancy model; added to camera_full")
     args = ap.parse_args()
 
     if args.bev_model:
@@ -89,7 +90,9 @@ def main():
     if args.light_model and args.bev_model and args.predictor:
         ABLATIONS["camera_full"] = StackConfig(perception="camera", model_path=os.path.abspath(args.bev_model),
                                                prediction="learned", predictor_path=os.path.abspath(args.predictor),
-                                               light_model_path=os.path.abspath(args.light_model))
+                                               light_model_path=os.path.abspath(args.light_model),
+                                               longrange_model_path=os.path.abspath(args.longrange_model)
+                                               if args.longrange_model else "")
     if args.configs:
         configs = {k: ABLATIONS[k] for k in args.configs}
     else:

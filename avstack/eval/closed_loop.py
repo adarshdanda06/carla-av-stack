@@ -46,9 +46,10 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
     camera = cfg.perception == "camera"
     if camera:
         from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer, light_props, tele_camera
-        raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes, [l.stop_s for l in sc.lights])
+        raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes, [l.stop_s for l in sc.lights],
+                           extra_roads=sc.extra_roads)
         renderer = SurroundRenderer(raster)
-        tele = SurroundRenderer(raster, cams=[tele_camera()]) if cfg.light_model_path else None
+        tele = SurroundRenderer(raster, cams=[tele_camera()]) if (cfg.light_model_path or cfg.longrange_model_path) else None
         grid = BEVGrid()
         cam_rng = np.random.default_rng(seed + 777)
         det = {"tp": 0, "fn": 0, "fp": 0, "err": []}

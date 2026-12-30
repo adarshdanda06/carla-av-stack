@@ -34,6 +34,7 @@ class StackConfig:
     perception: str = "gt"  # "gt" (ground truth, optionally noised) or "camera" (learned BEV model)
     model_path: str = ""  # weights for perception="camera"
     light_model_path: str = ""  # traffic-light classifier; empty = light states come from the map
+    longrange_model_path: str = ""  # tele-camera lane occupancy out to 160 m (camera perception only)
 
 
 class DrivingStack:
@@ -47,8 +48,11 @@ class DrivingStack:
             self.predictor = KinematicPredictor(model=self.cfg.prediction)
         pcfg = PlannerConfig(use_prediction=self.cfg.use_prediction)
         if self.cfg.planner == "lattice":
-            # Ground truth sees everything; the camera BEV grid ends 44.8 m ahead.
-            rng_m = 44.8 if self.cfg.perception == "camera" else float("inf")
+            # Ground truth sees everything; the camera BEV grid ends 44.8 m ahead, and the
+            # long-range tele model covers our lane and the one to its left out to 160 m.
+            rng_m = float("inf")
+            if self.cfg.perception == "camera":
+                rng_m = 160.0 if self.cfg.longrange_model_path else 44.8
             self.planner = LatticePlanner(route, pcfg, lattice=LatticeConfig(
                 lane_offsets=tuple(lanes), opposing_lanes=tuple(opposing_lanes), sensor_range=rng_m))
         elif self.cfg.planner == "rule":
@@ -68,6 +72,10 @@ class DrivingStack:
             raise ValueError(f"unknown perception {self.cfg.perception!r}")
         self.light = None
         self.light_state = {}  # stop_s -> last confident state seen by the camera
+        self.longrange = None
+        if self.cfg.longrange_model_path:
+            from avstack.perception.longrange import LongRangePerception
+            self.longrange = LongRangePerception(self.cfg.longrange_model_path)
         if self.cfg.light_model_path:
             from avstack.perception.light_model import LightPerception
             self.light = LightPerception(self.cfg.light_model_path)
@@ -79,6 +87,9 @@ class DrivingStack:
             if obs.images is not None:
                 e = obs.ego
                 self.last_probs, dets = self.bev(obs.images, e.x, e.y, e.yaw)
+                if self.longrange is not None and obs.tele_image is not None:
+                    s_ego, _, _ = self.planner.route.project(e.x, e.y, hint=self.planner._hint)
+                    dets = dets + self.longrange(obs.tele_image, self.planner.route, s_ego)
                 self.tracker.update(obs.t, dets)
             return self.tracker.agents()
         if c.pos_noise == 0 and c.yaw_noise == 0 and c.miss_rate == 0:

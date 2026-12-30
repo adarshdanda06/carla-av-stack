@@ -238,3 +238,16 @@ def test_gap_acceptance_for_crossing_traffic():
     planner._hint = sc.route.project(68.5, 3.0)[2]
     s_in = sc.route.project(68.5, 3.0)[0]
     assert planner._crossing_gap(inside, s_in, [near], 13.9) is None  # clear it, don't stop
+
+
+def test_longrange_labels_and_shapes():
+    import torch
+    from avstack.perception.longrange import BIN, LANES, N_BINS, LongRangeNet, lane_labels
+    route = Polyline(np.array([[0, 0], [300, 0]]))
+    agents = [Agent(1, "vehicle", 72.0, 0.0, 0.0, 5.0, 4.6, 1.9),  # our lane, 62 m ahead
+              Agent(2, "vehicle", 130.0, 3.5, np.pi, 10.0, 4.6, 1.9),  # oncoming lane, 120 m ahead
+              Agent(3, "pedestrian", 50.0, 0.0, 0.0, 1.0, 0.6, 0.6)]  # ignored
+    y = lane_labels(route, 10.0, agents)
+    assert y.shape == (len(LANES), N_BINS) and y.sum() == 2
+    assert y[0, int(62 // BIN)] == 1 and y[1, int(120 // BIN)] == 1
+    assert LongRangeNet()(torch.zeros(2, 3, 96, 192)).shape == (2, len(LANES), N_BINS)

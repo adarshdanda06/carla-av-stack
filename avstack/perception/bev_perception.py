@@ -126,7 +126,7 @@ class Tracker:
                 if d.kind != tr.kind:
                     continue
                 dist = np.hypot(d.x - tr.x, d.y - tr.y)
-                if dist < self.gate:
+                if dist < max(self.gate, 2.5 * d.std):  # far, coarse detections get a wider gate
                     pairs.append((dist, ti, di))
         used_t, used_d = set(), set()
         for dist, ti, di in sorted(pairs):

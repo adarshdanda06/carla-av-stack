@@ -27,7 +27,8 @@ from avstack.stack import DrivingStack, StackConfig  # noqa: E402
 def record(name: str, seed: int, every: int, grid: BEVGrid):
     rng = np.random.default_rng(seed)
     sc = DATA_SCENARIOS[name](rng)
-    raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes, [l.stop_s for l in sc.lights])
+    raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes, [l.stop_s for l in sc.lights],
+                       extra_roads=sc.extra_roads)
     renderer = SurroundRenderer(raster)
     world = ToyWorld(sc)
     stack = DrivingStack(sc.route, StackConfig(), seed=seed, lanes=sc.lanes)
