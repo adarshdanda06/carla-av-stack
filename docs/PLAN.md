@@ -7,7 +7,7 @@ ablation table that shows what each module is worth.
 
 - CARLA 0.9.15 needs Linux, an NVIDIA GPU and Vulkan; it does not run on macOS.
 - The build machine used so far has 4 CPUs and no GPU, so milestone 1 runs in the
-  built-in 2D world. Milestones 2 to 5 need a GPU machine.
+  built-in 2D world. Everything that runs in CARLA itself needs a GPU machine.
 - Bench2Drive data: mini (10 clips, about 4 GB) for development, base (1,000 clips,
   about 400 GB) for training perception. Dev10 (10 routes) for fast ablations, the
   full 220 routes for final numbers.
@@ -32,14 +32,22 @@ ablation table that shows what each module is worth.
    heads for vehicles, pedestrians and drivable area) on Bench2Drive data. Track
    detections over time. Report BEV IoU / detection numbers and the closed-loop drop
    versus privileged perception.
-4. **Better prediction, planning and control (mostly done).** Learned trajectory
-   prediction (done), lattice planner with lane changes (done), LQR controller (done).
-   Still open: traffic lights from cameras, and an MPC controller.
-5. **Benchmark and write-up.** Full 220 routes, ablation table (perception source,
-   prediction model, planner, controller), failure analysis by ability, demo video.
+4. **Better prediction, planning and control (done on CPU).** Learned trajectory
+   prediction, lattice planner with lane changes, LQR and MPC controllers, traffic
+   lights from a camera, junction gap acceptance with occlusion-aware waiting, a
+   long-range camera model (kept as caution only), and a forward radar fused into the
+   camera tracks. Unprotected left turn added as a ninth scenario.
+5. **Benchmark and write-up.** Done in the toy world: 17 configs x 9 scenarios x 10 seeds,
+   ablation table and failure analysis in `docs/RESULTS.md`, demo GIFs. Still to do on a
+   GPU machine: the CARLA agent on Bench2Drive Dev10, then all 220 routes, and retraining
+   the BEV model on Bench2Drive camera data.
 
 ## Known gaps
 
-- Traffic lights are still read from the map, not from the cameras.
 - Scripted traffic in the toy world doesn't react to the ego.
-- `carla_agent/` has never run against a live CARLA server.
+- `carla_agent/` has never run against a live CARLA server. Its radar conversion
+  (`carla_agent/convert.py`) needs a sign and column check on first launch.
+- The BEV and light models are trained on synthetic renders; real camera data will
+  lower their scores at first.
+- The car can't reverse, so it relies on the pass-ready gap and tight swerves not to get
+  boxed in behind an obstacle.

@@ -138,8 +138,16 @@ class LatticePlanner(RulePlanner):
                 c.min_clear = min(c.min_clear, dist)
                 if dist > 12.0:
                     continue
-                ab = box_corners(ax, ay, p.yaw[k], p.agent.length + inf, p.agent.width + inf)
-                if boxes_overlap(eb, ab):
+                if p.agent.speed < 0.5:
+                    # a parked car can't swerve into us: keep only a small margin, or a car
+                    # squeezing past one could find every path "unsafe" and stop beside it
+                    eb_s = box_corners(x, y, yaw, ego.length + 0.5, ego.width + 0.5)
+                    ab = box_corners(ax, ay, p.yaw[k], p.agent.length, p.agent.width)
+                    hit = boxes_overlap(eb_s, ab)
+                else:
+                    ab = box_corners(ax, ay, p.yaw[k], p.agent.length + inf, p.agent.width + inf)
+                    hit = boxes_overlap(eb, ab)
+                if hit:
                     c.feasible = False
                     c.notes.append(f"hits {p.agent.id} at t={t:.1f}")
                     return
@@ -176,6 +184,12 @@ class LatticePlanner(RulePlanner):
                 c.feasible = False
                 c.notes.append("cannot see far enough to pass")
             self._lead_and_progress(c, ego, v_cap, preds)
+            if any(abs(c.target_d - o) < 0.3 for o in self.lat.opposing_lanes) and \
+                    abs(c.target_d - d_ego) > 0.3 and c.gap is not None and c.v_lead < 0.5 and c.gap < c.length:
+                # this pass path still runs into the stopped car it is meant to pass; following it
+                # would only park us half in the oncoming lane
+                c.feasible = False
+                c.notes.append("pass path still blocked")
             self._rollout_check(c, ego, v_cap, preds)
             if c.feasible and 0.0 < c.length < 10.0 and abs(c.target_d) > abs(d_ego) and \
                     self._moving_near(ego, preds, 25.0):
@@ -213,11 +227,8 @@ class LatticePlanner(RulePlanner):
         cross = self._crossing_gap(ego, s_ego, obs.agents, v_cap)
         if cross is not None and (gap is None or cross + self.idm.s0 < gap):
             gap, v_lead, lead_id = cross + self.idm.s0, 0.0, "crossing"
-        elif gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1 and \
-                abs(chosen.target_d - d_ego) < 0.3:
-            # queuing in our lane behind a stopped car: stay back far enough to pull out later
-            # (not while already pulling out, or a car stopped half out would never move)
-            gap = gap - self.lat.pass_ready_gap
+        elif gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1:
+            gap = gap - self.lat.pass_ready_gap  # stay far enough back from a stopped car to pull out
         reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)
         if light_gap is not None and (gap is None or light_gap < gap):
