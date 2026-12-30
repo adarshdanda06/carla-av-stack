@@ -124,4 +124,110 @@ What it shows:
 Demos: `docs/plots/demo_cut_in.gif` and `docs/plots/demo_parked_car.gif` (four cameras on
 top, predicted BEV with tracks in cyan and ground truth in white below).
 
+## Milestone 4: MPC, camera traffic lights, junctions, long range, radar
+
+All runs: 9 scenarios x 10 seeds per config (the new `unprotected_left` turns across a
+stream of oncoming cars and has to take a safe gap).
+
+### What was added
+
+- **MPC lateral controller** (`control/controllers.py`): 15 steps of 0.1 s, bounded least
+  squares on a linearised bicycle model with a slip-angle term and the wheels' first-order
+  steering lag, penalising steering away from the curvature feed-forward and steering
+  rate. Without the lag in its model it was late on every change of curvature (mean
+  lateral error 0.34 m on the curvy route); with it, 0.045 m, the best of the four
+  controllers (pure pursuit 0.061 m, Stanley 0.22 m, LQR 0.26 m; run
+  20261230-085357-bench-0f6ad9). LQR still lacks the lag term.
+- **Traffic lights from a camera** (`perception/light_model.py`, run
+  20261230-020838-light-5964aa): a narrow 30 degree forward camera and a small CNN for
+  none / red / yellow / green, voted over 3 frames. Validation accuracy 93.8%, red read
+  as green 0.3% of the time. Stop lines still come from the map, as in CARLA.
+- **Junction gap acceptance** (`planning/rule_planner.py`): for each crossing car, find
+  the stretch of our route that overlaps its lane, and go only if we clear it 2 s before
+  it arrives (or it is gone first); otherwise stop 2 m short. Crossing cars are snapped
+  to their lane centre first, so position noise can't make a waiting car think it is
+  already in the lane.
+- **Occlusion-aware waiting**: on each crossing lane the planner assumes an unseen car
+  just beyond sensor range, driving at the limit. With ground truth there are none; with
+  a 45 m camera view the car waits rather than turning blind.
+- **Camera BEV model v3** (run 20261230-035449-bev-b4fe16): retrained on more junction,
+  crossing-road and varied-pedestrian data. IoU vehicles 0.64, pedestrians 0.43, road 0.98
+  (v1: 0.50, 0.29, 0.94).
+- **Long-range camera model** (`perception/longrange.py`, run
+  20261230-042014-longrange-dd5b6d): lane occupancy in 5 m bins out to 160 m from the
+  tele camera. It finds 64% of far cars per frame (within 2 bins) with 48% false alarms.
+  At 100 m a 5 m change in distance moves a car by a third of a pixel, so a camera alone
+  can't range far cars well. Trusting it as a sensor gave 34 crashes (ablation
+  `camera_full_trust_longrange`), so it only adds caution.
+- **Forward radar** (`perception/radar.py`): a simulated 150 m, 45 degree radar (CARLA's
+  `sensor.other.radar`) with misses that grow with range, nearer cars hiding farther
+  ones, and roadside poles. Points are clustered, off-road clusters dropped, and each
+  detection carries a range/bearing error ellipse and a measured closing speed, fused in
+  the Kalman tracker as a line-of-sight velocity update. Radar only starts tracks beyond
+  the cameras' view and only for moving targets (far stationary returns are mostly
+  poles). Far cars are placed in the lane that fits their direction of travel, because
+  radar bearing is a metre or two off at 100 m.
+- **Pedestrian fixes**: camera depth drift made standing and crossing people look like
+  they walked along the road at up to 7 m/s, so the planner never saw them cross.
+  Pedestrian tracks now cap speed at 3 m/s and take heading from velocity, camera
+  detections carry a depth-along-sight error ellipse, and the planner stops for anyone
+  moving toward its path who would be in it when it arrives (only the sideways part of
+  their motion is used).
+- **Bugs found by the closed loop**: the learned predictor slid a parked car with a
+  flipped heading 25 m sideways in 4 s, which blocked every pass path (stopped agents now
+  stay put); young tracks looked stationary to the predictor (their past is now filled
+  from current velocity); a radar car's second return could start a duplicate track; a
+  tight swerve from a crawl could swing the nose into an oncoming car.
+
+### Closed loop (run 20261230-080258-bench-64f5e5, 1,530 episodes)
+
+| Config | DS | SR | Collisions (90 episodes) | Stuck |
+|---|---|---|---|---|
+| ground truth (lattice, pure pursuit, constant velocity) | 100.00 | 100.0% | 0 | 0 |
+| rule planner (no lane changes) | 84.92 | 77.8% | 0 | 20 |
+| Stanley | 99.69 | 100.0% | 0 | 0 |
+| LQR | 100.00 | 100.0% | 0 | 0 |
+| MPC | 100.00 | 100.0% | 0 | 0 |
+| constant-turn-rate prediction | 100.00 | 100.0% | 0 | 0 |
+| learned prediction | 100.00 | 100.0% | 0 | 0 |
+| no prediction | 95.00 | 90.0% | 9 | 0 |
+| noisy ground truth + tracker | 100.00 | 100.0% | 0 | 0 |
+| noisy ground truth, no tracker | 98.52 | 97.8% | 4 | 0 |
+| noisy ground truth + constant turn rate | 84.12 | 77.8% | 5 | 18 |
+| noisy ground truth + learned prediction | 100.00 | 100.0% | 0 | 0 |
+| camera BEV | 84.73 | 76.7% | 1 | 20 |
+| camera BEV + learned prediction | 84.73 | 76.7% | 1 | 20 |
+| cameras only: BEV, learned prediction, camera lights, long range as caution | 85.17 | 77.8% | 0 | 20 |
+| same, trusting the long-range model as a sensor | 87.01 | 81.1% | 40 | 3 |
+| **cameras + forward radar** | **100.00** | **100.0%** | **0** | **0** |
+
+Collisions counts collision events. "Stuck" counts runs ended after 30 s without moving.
+
+What it shows:
+
+- Cameras alone are now safe (0 collisions) but can't finish the two scenarios that need
+  to see past 45 m: the oncoming pass and the unprotected left turn (DS 28 and 39, all 20
+  runs end waiting). That is the correct behaviour for a car that can't see far enough.
+- Trusting the long-range camera model instead finishes more routes but crashes 40 times,
+  mostly pulling out into oncoming cars it ranged wrongly. Higher DS, much worse car.
+- The forward radar fixes both: 100 in all 90 runs with no collisions. Detection recall in
+  the BEV grid also rises from 0.66 to 0.75 and position error falls from 0.57 m to 0.40 m,
+  because radar corrects the cameras' depth.
+- Prediction still carries the pedestrian case (no prediction: 9 hits in 10 crossings).
+- Constant turn rate on noisy headings is the weakest predictor: it turns heading noise
+  into curved futures that block lane changes (18 stuck runs).
+- Camera detection quality over all camera runs: recall 0.66, precision 0.60 without
+  radar; 0.75 and 0.69 with it (`summary.csv`).
+
+Demos: `docs/plots/demo_unprotected_left_radar.gif` and
+`docs/plots/demo_parked_car_oncoming_radar.gif` add a 150 m top-down strip under the
+cameras and BEV: the route, the radar's view (orange), ground truth (white) and tracks
+(cyan).
+
+### Caveats
+
+- The toy world is easier than CARLA: scripted traffic, flat roads, simple renders. The
+  numbers rank the modules against each other; they are not Bench2Drive scores.
+- 10 seeds per scenario, so one run is 10 DS points within a scenario.
+
 Plots: `docs/plots/`. Raw episodes: `runs/<run_id>/episodes.jsonl`.
