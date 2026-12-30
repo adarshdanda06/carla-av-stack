@@ -242,6 +242,48 @@ class RulePlanner:
             gap = s_in - nose - 2.0  # stop 2 m short of its lane
             if best is None or gap < best:
                 best = gap
+        ped = self._pedestrian_yield(ego, s_ego, agents) if self.cfg.use_prediction else None  # extrapolates motion
+        if ped is not None and (best is None or ped < best):
+            best = ped
+        return best
+
+    def _pedestrian_yield(self, ego: EgoState, s_ego: float, agents) -> Optional[float]:
+        """Gap acceptance for people stepping into the road.
+
+        Uses only the sideways part of a pedestrian's motion relative to the route. Camera depth
+        drift shows up as fake motion along the line of sight, which for a person ahead is
+        along the road, so the track's heading can say "walking along the kerb" while the person
+        is in fact crossing. The sideways part is measured well. Anyone moving toward our path
+        who would be in it when we get there makes us stop short of them."""
+        best = None
+        nose = s_ego + ego.length / 2
+        half = ego.width / 2 + 1.0  # our corridor plus a metre
+        for a in agents:
+            if a.kind != "pedestrian":
+                continue
+            s, d, i = self.route.project(a.x, a.y, hint=self._hint, window=400)
+            ahead = s - nose
+            if not (-1.0 < ahead < 45.0) or abs(d) > self.cfg.ped_caution_lat + 1.0:
+                continue
+            ryaw = float(self.route.yaw[i])
+            vd = a.speed * np.sin(a.yaw - ryaw)  # + = moving left
+            inside = abs(d) < half
+            toward = d * vd < 0 and abs(vd) > 0.4
+            if not inside and not toward:
+                continue
+            if inside:
+                t_in, t_out = 0.0, (half + abs(d)) / max(abs(vd), 0.5)
+            else:
+                t_in = (abs(d) - half) / abs(vd)
+                t_out = (abs(d) + half) / abs(vd)
+            v = max(ego.speed, 0.5)
+            t_front = max(ahead, 0.0) / v  # our nose reaches them
+            t_tail = (ahead + ego.length) / v  # our tail is past them
+            if t_tail + 1.0 < t_in or t_front > t_out + 1.0:
+                continue  # we are past before they arrive, or they are across before we get there
+            gap = ahead - 3.0
+            if best is None or gap < best:
+                best = gap
         return best
 
     def _lead_from_lights(self, obs: Observation, s_ego: float) -> Optional[float]:

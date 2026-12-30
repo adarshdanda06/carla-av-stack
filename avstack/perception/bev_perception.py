@@ -19,6 +19,8 @@ from avstack.perception.render import BEVGrid
 from avstack.types import Agent
 
 PRIOR = {"vehicle": (4.6, 1.9), "pedestrian": (0.6, 0.6)}
+MAX_SPEED = {"pedestrian": 3.0}  # m/s, a brisk run
+ACCEL_STD = {"pedestrian": 1.5}  # people change pace gently; their direction is another matter
 
 
 @dataclass
@@ -56,10 +58,17 @@ def detect(probs: np.ndarray, grid: BEVGrid, ego_x: float, ego_y: float, ego_yaw
                 evals, evecs = np.linalg.eigh(cov)
                 major = evecs[:, np.argmax(evals)]
                 yaw_e = float(np.arctan2(major[1], major[0]))
-            # Camera depth gets worse with distance, so far detections count for less.
-            std = 0.4 + 0.04 * float(np.hypot(ex, ey))
+            # Camera depth gets worse with distance, so far detections count for less, and the
+            # error is mostly along the line of sight (depth), not across it (bearing).
+            r = float(np.hypot(ex, ey))
+            std = 0.4 + 0.04 * r
+            cov = None
+            if r > 1.0:
+                ux, uy = (c * ex - s * ey) / r, (s * ex + c * ey) / r
+                rot = np.array([[ux, -uy], [uy, ux]])
+                cov = rot @ np.diag([(0.4 + 0.06 * r) ** 2, (0.3 + 0.015 * r) ** 2]) @ rot.T
             out.append(Detection(kind, ego_x + c * ex - s * ey, ego_y + s * ex + c * ey,
-                                 wrap_angle(yaw_e + ego_yaw), float(w.max()), std))
+                                 wrap_angle(yaw_e + ego_yaw), float(w.max()), std, cov=cov))
     return out
 
 
@@ -70,7 +79,9 @@ class Track:
                  pos_std: float, accel_std: float):
         self.id, self.kind, self.yaw = id, kind, yaw
         self.state = np.array([x, y, 0.0, 0.0])
-        self.P = np.diag([pos_std ** 2, pos_std ** 2, 25.0, 25.0])
+        v0 = 2.0 if kind == "pedestrian" else 25.0  # people start from a walk, not from anything
+        self.P = np.diag([pos_std ** 2, pos_std ** 2, v0, v0])
+        self.max_speed = MAX_SPEED.get(kind, 60.0)
         self.R = np.eye(2) * pos_std ** 2
         self.q = accel_std ** 2
         self.hits, self.misses, self.last_t = 1, 0, t
@@ -107,6 +118,9 @@ class Track:
         K = self.P @ Hm.T @ np.linalg.inv(S)
         self.state = self.state + K @ innov
         self.P = (np.eye(4) - K @ Hm) @ self.P
+        v = float(np.hypot(self.state[2], self.state[3]))
+        if v > self.max_speed:  # depth noise can't make a pedestrian sprint at 7 m/s
+            self.state[2:] *= self.max_speed / v
 
     @property
     def x(self):
@@ -156,7 +170,7 @@ class Tracker:
             used_d.add(di)
             tr, d = self.tracks[ti], dets[di]
             tr.correct(d.x, d.y, d.std, d.cov, d.los)
-            if tr.speed > 1.5:
+            if tr.speed > (0.3 if tr.kind == "pedestrian" else 1.5):  # a person's blob has no useful axis
                 tr.yaw = float(np.arctan2(tr.state[3], tr.state[2]))
             else:  # blob axis, flipped to stay near the last heading
                 tr.yaw = d.yaw if abs(wrap_angle(d.yaw - tr.yaw)) < np.pi / 2 else wrap_angle(d.yaw + np.pi)
@@ -171,7 +185,8 @@ class Tracker:
             if di not in used_d:
                 if spawn_beyond and np.hypot(d.x - origin[0], d.y - origin[1]) < spawn_beyond:
                     continue
-                tr = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t, d.std or self.pos_std, self.accel_std)
+                tr = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t, d.std or self.pos_std,
+                           ACCEL_STD.get(d.kind, self.accel_std))
                 if d.los is not None:  # start with the measured closing speed instead of zero
                     ux, uy, v = d.los
                     tr.state[2:] = [v * ux, v * uy]

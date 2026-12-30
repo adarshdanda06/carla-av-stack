@@ -1,0 +1,14 @@
+{
+  "camera_full_radar": {
+    "driving_score": 96.89,
+    "success_rate": 93.3,
+    "collisions": 6,
+    "episodes": 90
+  },
+  "camera_full": {
+    "driving_score": 82.95,
+    "success_rate": 73.3,
+    "collisions": 4,
+    "episodes": 90
+  }
+}

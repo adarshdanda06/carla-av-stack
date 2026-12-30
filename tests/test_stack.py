@@ -309,3 +309,18 @@ def test_tracker_fuses_radar_velocity_fast():
     ags = tr.agents()
     assert len(ags) == 1
     assert abs(ags[0].speed - 12.0) < 1.5
+
+
+def test_pedestrian_yield_uses_sideways_motion_only():
+    """A person stepping toward our lane makes us stop even when the track's speed along the
+    road is wrong (camera depth drift); someone walking along the kerb does not."""
+    from avstack.planning.rule_planner import PlannerConfig, RulePlanner
+    from avstack.types import Agent, EgoState
+    route = Polyline(np.stack([np.linspace(0, 200, 201), np.zeros(201)], axis=1))
+    pl = RulePlanner(route, PlannerConfig())
+    ego = EgoState(x=10.0, y=0.0, yaw=0.0, speed=10.0)
+    vx, vy = 1.8, 1.2  # drift along the road plus a real step toward us
+    stepping = Agent(1, "pedestrian", 35.0, -4.0, float(np.arctan2(vy, vx)), float(np.hypot(vx, vy)), 0.6, 0.6)
+    kerb = Agent(2, "pedestrian", 35.0, -4.0, 0.0, 1.4, 0.6, 0.6)
+    assert pl._pedestrian_yield(ego, 10.0, [stepping]) is not None
+    assert pl._pedestrian_yield(ego, 10.0, [kerb]) is None
