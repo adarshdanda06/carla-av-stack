@@ -150,8 +150,9 @@ class MPCLateral:
     """
 
     def __init__(self, horizon: int = 15, dt: float = 0.1, q_lat: float = 2.0, q_yaw: float = 4.0,
-                 r: float = 1.0, r_rate: float = 20.0, max_steer: float = 0.6):
+                 r: float = 1.0, r_rate: float = 20.0, max_steer: float = 0.6, steer_tau: float = 0.15):
         self.N, self.dt = horizon, dt
+        self.steer_tau = steer_tau  # s, how fast the wheels follow the command (CARLA: tune on first run)
         self.q_lat, self.q_yaw, self.r, self.r_rate = q_lat, q_yaw, r, r_rate
         self.max_steer = max_steer
 
@@ -171,24 +172,30 @@ class MPCLateral:
             i = min(int(np.searchsorted(path.s, s_k)), len(path.s) - 1)
             j0, j1 = max(i - 4, 0), min(i + 4, len(path.yaw) - 1)
             kap[k] = 0.0 if j1 == j0 else wrap_angle(path.yaw[j1] - path.yaw[j0]) / (path.s[j1] - path.s[j0])
-        A = np.array([[1.0, v * dt], [0.0, 1.0]])
-        # The car's centre moves at heading + slip angle (about delta/2), so steering also
-        # shifts the lateral error directly; leaving this out causes a steady offset in curves.
-        B = np.array([v * dt / 2, v * dt / L])
-        E = np.array([0.0, -v * dt])
-        # stacked prediction X = Phi x0 + Gam U + Om kap  (rows: e1, psi1, e2, psi2, ...)
-        Phi = np.zeros((2 * N, 2))
-        Gam = np.zeros((2 * N, N))
-        Om = np.zeros((2 * N, N))
-        Ak = np.eye(2)
+        # State [lateral error, heading error, actual steer]. The car's centre moves at
+        # heading + slip angle (about delta/2), so steer also shifts the lateral error directly
+        # (leaving this out causes a steady offset in curves). The wheels follow the command
+        # with a first-order lag; planning as if steering were instant makes the MPC late on
+        # every change of curvature.
+        a_lag = min(1.0, dt / self.steer_tau)
+        A = np.array([[1.0, v * dt, v * dt / 2], [0.0, 1.0, v * dt / L], [0.0, 0.0, 1.0 - a_lag]])
+        B = np.array([0.0, 0.0, a_lag])
+        E = np.array([0.0, -v * dt, 0.0])
+        x0 = np.array([x0[0], x0[1], ego.steer])
+        nx = 3
+        Phi = np.zeros((nx * N, nx))
+        Gam = np.zeros((nx * N, N))
+        Om = np.zeros((nx * N, N))
+        Ak = np.eye(nx)
+        Apows = [np.eye(nx)]
         for k in range(N):
-            Ak = A @ Ak
-            Phi[2 * k: 2 * k + 2] = Ak
+            Apows.append(A @ Apows[-1])
+        for k in range(N):
+            Phi[nx * k: nx * k + nx] = Apows[k + 1]
             for j in range(k + 1):
-                Apow = np.linalg.matrix_power(A, k - j)
-                Gam[2 * k: 2 * k + 2, j] = Apow @ B
-                Om[2 * k: 2 * k + 2, j] = Apow @ E
-        w = np.sqrt(np.tile([self.q_lat, self.q_yaw], N))
+                Gam[nx * k: nx * k + nx, j] = Apows[k - j] @ B
+                Om[nx * k: nx * k + nx, j] = Apows[k - j] @ E
+        w = np.sqrt(np.tile([self.q_lat, self.q_yaw, 0.0], N))
         free = Phi @ x0 + Om @ kap
         D = np.eye(N) - np.eye(N, k=-1)
         d0 = np.zeros(N)

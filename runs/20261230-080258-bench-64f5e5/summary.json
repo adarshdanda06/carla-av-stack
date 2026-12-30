@@ -1,0 +1,104 @@
+{
+  "baseline": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "rule_planner": {
+    "driving_score": 84.92,
+    "success_rate": 77.8,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "stanley": {
+    "driving_score": 99.69,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "lqr": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "mpc": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "ctrv_prediction": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "no_prediction": {
+    "driving_score": 95.0,
+    "success_rate": 90.0,
+    "collisions": 9,
+    "episodes": 90
+  },
+  "noisy_perception": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "noisy_perception_no_tracker": {
+    "driving_score": 98.52,
+    "success_rate": 97.8,
+    "collisions": 4,
+    "episodes": 90
+  },
+  "noisy_perception_ctrv": {
+    "driving_score": 84.12,
+    "success_rate": 77.8,
+    "collisions": 5,
+    "episodes": 90
+  },
+  "camera_bev": {
+    "driving_score": 84.73,
+    "success_rate": 76.7,
+    "collisions": 1,
+    "episodes": 90
+  },
+  "learned_prediction": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "noisy_perception_learned": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "camera_bev_learned": {
+    "driving_score": 84.73,
+    "success_rate": 76.7,
+    "collisions": 1,
+    "episodes": 90
+  },
+  "camera_full": {
+    "driving_score": 85.17,
+    "success_rate": 77.8,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "camera_full_trust_longrange": {
+    "driving_score": 87.01,
+    "success_rate": 81.1,
+    "collisions": 40,
+    "episodes": 90
+  },
+  "camera_full_radar": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  }
+}

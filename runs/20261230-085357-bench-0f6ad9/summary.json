@@ -1,0 +1,26 @@
+{
+  "baseline": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "stanley": {
+    "driving_score": 99.69,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "lqr": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "mpc": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  }
+}
