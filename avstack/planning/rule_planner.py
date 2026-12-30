@@ -103,6 +103,8 @@ class RulePlanner:
         v_roll = max(ego.speed, self.cfg.min_rollout_speed)
         for p in preds:
             a = p.agent
+            if self._already_in_path(ego, a):
+                continue  # stopping here would block its lane: keep going and clear it
             times = np.concatenate([[0.0], p.times]) if self.cfg.use_prediction else np.array([0.0])
             xy = np.vstack([[a.x, a.y], p.xy]) if self.cfg.use_prediction else np.array([[a.x, a.y]])
             yaws = np.concatenate([[a.yaw], p.yaw]) if self.cfg.use_prediction else np.array([a.yaw])
@@ -125,6 +127,19 @@ class RulePlanner:
                     best_gap, best_v, best_id = gap, v_along, a.id
                 break  # earliest conflict of this agent is enough
         return best_gap, best_v, best_id
+
+    @staticmethod
+    def _already_in_path(ego: EgoState, a) -> bool:
+        """True if the ego already sits in the lane of a crossing agent that is heading at it.
+        Once committed to a crossing, the safe move is to clear the lane, not to stop in it."""
+        if a.kind == "pedestrian" or a.speed < 1.0:
+            return False
+        if abs(wrap_angle(a.yaw - ego.yaw)) < np.radians(35):
+            return False  # same direction: an ordinary lead or follower
+        c, s = np.cos(a.yaw), np.sin(a.yaw)
+        dx, dy = ego.x - a.x, ego.y - a.y
+        ahead, side = c * dx + s * dy, -s * dx + c * dy
+        return ahead > 0 and abs(side) < (a.width / 2 + ego.width / 2 + 0.3) and ego.speed > 0.5
 
     def _lead_from_lights(self, obs: Observation, s_ego: float) -> Optional[float]:
         nose = s_ego + obs.ego.length / 2

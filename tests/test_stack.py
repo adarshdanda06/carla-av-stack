@@ -220,3 +220,12 @@ def test_planner_slows_near_roadside_pedestrian():
     plan_without = RulePlanner(route).plan(Observation(t=0, ego=ego, agents=[]), [], 0.05)
     assert plan_with.target_speed < plan_without.target_speed
     assert plan_with.reason == "pedestrian_caution"
+
+
+def test_ego_in_crossing_lane_does_not_yield_to_oncoming():
+    from avstack.planning.rule_planner import RulePlanner
+    ego = EgoState(x=68.0, y=3.5, yaw=np.pi / 4, speed=4.0)  # mid-turn, sitting in the oncoming lane
+    oncoming = Agent(1, "vehicle", 85.0, 3.5, np.pi, 10.0, 4.6, 1.9)  # heading straight at it
+    assert RulePlanner._already_in_path(ego, oncoming)
+    away = Agent(2, "vehicle", 50.0, 3.5, np.pi, 10.0, 4.6, 1.9)  # already past the ego
+    assert not RulePlanner._already_in_path(ego, away)

@@ -168,6 +168,32 @@ def random_traffic(rng: np.random.Generator) -> Scenario:
                     lanes=(0.0, LANE), time_limit=45)
 
 
+def unprotected_left(rng: np.random.Generator) -> Scenario:
+    """Turn left across a stream of oncoming cars and take a safe gap (Bench2Drive's give-way
+    and junction cases). Oncoming cars drive their own road and don't react to the ego."""
+    r = 12.0
+    straight_in = np.stack([np.linspace(0, 60, 61), np.zeros(61)], axis=1)
+    th = np.linspace(0, np.pi / 2, 40)
+    arc = np.stack([60 + r * np.sin(th), r - r * np.cos(th)], axis=1)
+    out = np.stack([np.full(60, 72.0), np.linspace(12, 90, 60)], axis=1)
+    route = Polyline(np.vstack([straight_in, arc[1:], out[1:]]))
+    oncoming_road = Polyline(np.array([[180.0, LANE], [-60.0, LANE]]))
+    gaps = rng.uniform(1.5, 4.5, size=8)  # seconds between oncoming cars
+    gaps[int(rng.integers(3, 7))] = float(rng.uniform(7, 9))  # one gap big enough to turn
+    speed = float(rng.uniform(9, 12))
+    crossing_s = 180.0 - 68.5  # where the oncoming lane meets the ego's turn
+    s_lead = crossing_s - speed * float(rng.uniform(2, 6))  # first car reaches it in 2 to 6 s
+    cars = []
+    for k in range(len(gaps)):
+        s_k = s_lead - speed * float(gaps[:k].sum())  # negative = not on the map yet
+        cars.append(FrenetAgent(20 + k, oncoming_road, s=s_k, d=0.0, speed=speed))
+    return Scenario("unprotected_left", "give_way", route, agents=cars,
+                    extra_roads=((oncoming_road, 1.75, 1.75 + LANE),), time_limit=70)
+
+
+SCENARIOS["unprotected_left"] = unprotected_left
+
+
 def light_cycle(green: float, yellow: float, red: float, phase: float) -> Callable[[float], str]:
     period = green + yellow + red
 

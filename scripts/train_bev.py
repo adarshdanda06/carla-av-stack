@@ -64,6 +64,7 @@ def main():
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--init", help="start from these weights (fine-tune) instead of from scratch")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs"))
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
@@ -79,8 +80,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     grid = BEVGrid()
     model = LSSLite(default_rig(), grid)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, map_location="cpu"))
     n_params = sum(p.numel() for p in model.parameters())
-    meta = {"run_id": run_id, "data": os.path.relpath(args.data, ROOT), "train_frames": int(len(Xtr)),
+    meta = {"run_id": run_id, "data": os.path.basename(args.data), "init": os.path.basename(os.path.dirname(args.init)) if args.init else None, "train_frames": int(len(Xtr)),
             "val_frames": int(len(Xva)), "params": n_params, "args": vars(args)}
     with open(os.path.join(out, "run.json"), "w") as f:
         json.dump(meta, f, indent=2)

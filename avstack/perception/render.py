@@ -73,10 +73,13 @@ class MapRaster:
     """Top-down colour raster of the road around a route, sampled when ray casting."""
 
     def __init__(self, route: Polyline, road_left: float, road_right: float, lanes: Sequence[float],
-                 stop_lines: Sequence[float] = (), res: float = 0.25, margin: float = 40.0):
+                 stop_lines: Sequence[float] = (), res: float = 0.25, margin: float = 40.0,
+                 extra_roads: Sequence[tuple] = ()):
+        """``extra_roads``: (Polyline, left, right) for crossing roads, drawn without markings."""
         self.res = res
-        lo = route.xy.min(axis=0) - margin
-        hi = route.xy.max(axis=0) + margin
+        allxy = np.vstack([route.xy] + [r[0].xy for r in extra_roads])
+        lo = allxy.min(axis=0) - margin
+        hi = allxy.max(axis=0) + margin
         self.origin = lo
         nx, ny = (np.ceil((hi - lo) / res)).astype(int)
         gx, gy = np.meshgrid(lo[0] + (np.arange(nx) + 0.5) * res, lo[1] + (np.arange(ny) + 0.5) * res, indexing="ij")
@@ -99,6 +102,14 @@ class MapRaster:
         img[edge] = PAINT
         for sl in stop_lines:
             img[road & (np.abs(s - sl) < 0.25) & (d < 1.75) & (d > -road_right)] = STOP
+        for xr, left, right in extra_roads:
+            _, idx2 = cKDTree(xr.xy).query(pts)
+            dx2, dy2, yaw2 = pts[:, 0] - xr.xy[idx2, 0], pts[:, 1] - xr.xy[idx2, 1], xr.yaw[idx2]
+            d2 = -dx2 * np.sin(yaw2) + dy2 * np.cos(yaw2)
+            s2 = xr.s[idx2] + dx2 * np.cos(yaw2) + dy2 * np.sin(yaw2)
+            on = (d2 <= left) & (d2 >= -right) & (s2 >= 0) & (s2 <= xr.length)
+            img[on & ~road] = ASPHALT
+            road = road | on
         self.road = road.reshape(nx, ny)
         self.img = img.reshape(nx, ny, 3)
 

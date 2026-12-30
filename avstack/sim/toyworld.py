@@ -138,6 +138,7 @@ class Scenario:
     road_right: float = 1.75
     lanes: tuple = (0.0,)  # lane centres the ego may use, metres left of the route (from the map)
     opposing_lanes: tuple = ()  # lanes whose traffic drives toward the ego
+    extra_roads: tuple = ()  # (Polyline, left, right) roads other traffic uses, for drawing
     time_limit: Optional[float] = None
 
 
@@ -163,7 +164,7 @@ class ToyWorld:
     def visible_agents(self):
         """Agents still on the map. Vehicles that drive past the route end despawn, as in CARLA."""
         return [a.as_agent() for a in self.sc.agents
-                if not (isinstance(a, FrenetAgent) and (a.s > self.sc.route.length or a.s < 0))]
+                if not (isinstance(a, FrenetAgent) and (a.s > a.route.length or a.s < 0))]
 
     def step(self, u: Control):
         view = WorldView(t=self.t, ego_s=self.ego_s(), ego_speed=self.ego.speed)
