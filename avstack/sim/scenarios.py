@@ -147,18 +147,49 @@ def random_traffic(rng: np.random.Generator) -> Scenario:
         agents.append(FrenetAgent(k + 1, route, s=s, d=lane + float(rng.normal(0, 0.2)), speed=speed,
                                   direction=direction, length=float(rng.uniform(4.0, 5.2)),
                                   width=float(rng.uniform(1.7, 2.1))))
-    for k in range(int(rng.integers(0, 4))):
+    for k in range(int(rng.integers(1, 7))):
         s_c = float(rng.uniform(30, 200))
         x, y, yaw = route.point_at(s_c)
         side = rng.choice([-1, 1])
         nx, ny = -np.sin(yaw), np.cos(yaw)
-        start = (x + side * 7 * nx, y + side * 7 * ny)
-        goal = (x - side * 9 * nx, y - side * 9 * ny)
+        tx, ty = np.cos(yaw), np.sin(yaw)
         trig = float(rng.uniform(15, 60))
+        if rng.random() < 0.5:  # crossing
+            start = (x + side * 7 * nx, y + side * 7 * ny)
+            goal = (x - side * 9 * nx, y - side * 9 * ny)
+        else:  # walking along the roadside
+            off = side * float(rng.uniform(2.6, 6.0)) + (LANE if side > 0 else 0.0)
+            along = float(rng.choice([-1, 1])) * float(rng.uniform(10, 30))
+            start = (x + off * nx, y + off * ny)
+            goal = (start[0] + along * tx, start[1] + along * ty)
         agents.append(Walker(100 + k, start, goal, float(rng.uniform(0.8, 1.8)),
                              trigger=lambda v, s_c=s_c, trig=trig: v.ego_s > s_c - trig))
     return Scenario("random_traffic", "data", route, agents=agents, road_left=LANE + 1.75,
                     lanes=(0.0, LANE), time_limit=45)
 
 
-DATA_SCENARIOS: Dict[str, Callable[[np.random.Generator], Scenario]] = dict(SCENARIOS, random_traffic=random_traffic)
+def light_cycle(green: float, yellow: float, red: float, phase: float) -> Callable[[float], str]:
+    period = green + yellow + red
+
+    def state(t: float) -> str:
+        u = (t + phase) % period
+        return "green" if u < green else ("yellow" if u < green + yellow else "red")
+    return state
+
+
+def light_course(rng: np.random.Generator) -> Scenario:
+    """Several signalised stop lines with random cycles, plus some traffic. Data only."""
+    base = random_traffic(rng)
+    stops = np.sort(rng.uniform(40, base.route.length - 30, size=int(rng.integers(2, 5))))
+    keep = [stops[0]] + [s for a, s in zip(stops[:-1], stops[1:]) if s - a > 35]
+    lights = [LightSchedule(stop_s=float(s), state_fn=light_cycle(float(rng.uniform(5, 12)), 3.0,
+                                                                   float(rng.uniform(5, 12)), float(rng.uniform(0, 30))))
+              for s in keep]
+    # keep cars out of the ego lane near stop lines so the ego actually reaches them
+    agents = [a for a in base.agents if not (hasattr(a, "d") and abs(a.d) < 1.0 and a.speed == 0.0)]
+    return Scenario("light_course", "data", base.route, agents=agents, lights=lights,
+                    road_left=base.road_left, lanes=base.lanes, time_limit=60)
+
+
+DATA_SCENARIOS: Dict[str, Callable[[np.random.Generator], Scenario]] = dict(
+    SCENARIOS, random_traffic=random_traffic, light_course=light_course)

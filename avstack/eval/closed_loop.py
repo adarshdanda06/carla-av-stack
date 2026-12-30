@@ -45,9 +45,10 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
 
     camera = cfg.perception == "camera"
     if camera:
-        from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer
+        from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer, light_props, tele_camera
         raster = MapRaster(sc.route, sc.road_left, sc.road_right, sc.lanes, [l.stop_s for l in sc.lights])
         renderer = SurroundRenderer(raster)
+        tele = SurroundRenderer(raster, cams=[tele_camera()]) if cfg.light_model_path else None
         grid = BEVGrid()
         cam_rng = np.random.default_rng(seed + 777)
         det = {"tp": 0, "fn": 0, "fp": 0, "err": []}
@@ -60,6 +61,9 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
         if camera and tick % perception_every == 0:
             e = world.ego
             obs = replace(obs, images=renderer.render(e.x, e.y, e.yaw, obs.agents, cam_rng))
+            if tele is not None:
+                props = [p for l in obs.lights for p in light_props(sc.route, l.stop_s, l.state, sc.road_right)]
+                obs = replace(obs, tele_image=tele.render(e.x, e.y, e.yaw, obs.agents, cam_rng, props=props)[0])
         u = stack.step(obs, dt)
         if camera and tick % perception_every == 0:
             gt = [a for a in obs.agents if _in_bev(obs.ego, a, grid)]

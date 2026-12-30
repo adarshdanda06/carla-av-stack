@@ -46,6 +46,9 @@ class PlannerConfig:
     conflict_buffer: float = 6.0  # m beyond the ego's nose that still counts as a conflict
     min_rollout_speed: float = 3.0  # ego speed assumed when checking future conflicts
     use_prediction: bool = True  # False: only objects already in the corridor count
+    ped_caution_dist: float = 35.0  # look this far ahead for pedestrians near the road, m
+    ped_caution_lat: float = 5.5  # ... within this lateral distance of the route centre, m
+    ped_caution_speed: float = 7.0  # and pass them no faster than this, m/s
 
 
 class RulePlanner:
@@ -73,6 +76,21 @@ class RulePlanner:
         dist = self.route.s[mask] - s_ego
         reachable = np.sqrt(v_curve ** 2 + 2 * self.idm.b_comf * dist)
         return float(min(limit, reachable.min()))
+
+    def _pedestrian_cap(self, obs: Observation, s_ego: float) -> float:
+        """Slow down near pedestrians who are close to the road, even if not on a collision
+        course yet: people change direction faster than any prediction can follow."""
+        cap = float("inf")
+        for a in obs.agents:
+            if a.kind != "pedestrian":
+                continue
+            s, d, _ = self.route.project(a.x, a.y, hint=self._hint, window=400)
+            ahead = s - s_ego
+            if 0.0 < ahead < self.cfg.ped_caution_dist and abs(d) < self.cfg.ped_caution_lat:
+                # comfortable deceleration down to the caution speed at the pedestrian
+                reach = np.sqrt(self.cfg.ped_caution_speed ** 2 + 2 * self.idm.b_comf * max(ahead - 5.0, 0.0))
+                cap = min(cap, reach)
+        return cap
 
     # ---- conflicts with other agents ---------------------------------------
     def _lead_from_predictions(self, ego: EgoState, s_ego: float, preds: List[PredictedTrajectory],
@@ -127,10 +145,11 @@ class RulePlanner:
     def plan(self, obs: Observation, preds: List[PredictedTrajectory], dt: float) -> Plan:
         ego = obs.ego
         s_ego, _, self._hint = self.route.project(ego.x, ego.y, hint=self._hint)
-        v_cap = self._speed_cap(s_ego, obs.speed_limit)
+        v_ped = self._pedestrian_cap(obs, s_ego)
+        v_cap = min(self._speed_cap(s_ego, obs.speed_limit), v_ped)
 
         gap, v_lead, lead_id = self._lead_from_predictions(ego, s_ego, preds)
-        reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else "curve"
+        reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)
         if light_gap is not None and (gap is None or light_gap < gap):
             gap, v_lead, reason = light_gap + self.idm.s0 * 0.5, 0.0, "red_light"

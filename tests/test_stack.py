@@ -192,3 +192,31 @@ def test_learned_predictor_starts_from_constant_velocity():
     assert out.shape == (FUT, 2)
     assert float(out[-1, 0]) == pytest.approx(10.0 * FUT * 0.2)
     assert float(out[-1, 1]) == pytest.approx(0.0)
+
+
+def test_relevant_light_picks_next_stop_line_in_range():
+    from avstack.perception.light_model import relevant_light
+    from avstack.types import TrafficLight
+    lights = [TrafficLight(30.0, "red"), TrafficLight(80.0, "green"), TrafficLight(200.0, "red")]
+    assert relevant_light(lights, 10.0) == 0
+    assert relevant_light(lights, 40.0) == 1
+    assert relevant_light(lights, 130.0) is None  # next one is beyond 60 m
+
+
+def test_light_net_shapes():
+    import torch
+    from avstack.perception.light_model import STATES, LightNet
+    assert LightNet()(torch.zeros(2, 3, 96, 192)).shape == (2, len(STATES))
+
+
+def test_planner_slows_near_roadside_pedestrian():
+    from avstack.planning.rule_planner import RulePlanner
+    from avstack.types import Observation
+    route = Polyline(np.array([[0, 0], [200, 0]]))
+    planner = RulePlanner(route)
+    ego = EgoState(x=10, y=0, yaw=0, speed=13.0)
+    ped = Agent(7, "pedestrian", 30.0, -4.0, np.pi / 2, 0.0, 0.6, 0.6)  # standing at the kerb
+    plan_with = planner.plan(Observation(t=0, ego=ego, agents=[ped]), [], 0.05)
+    plan_without = RulePlanner(route).plan(Observation(t=0, ego=ego, agents=[]), [], 0.05)
+    assert plan_with.target_speed < plan_without.target_speed
+    assert plan_with.reason == "pedestrian_caution"

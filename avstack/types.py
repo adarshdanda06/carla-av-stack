@@ -49,6 +49,7 @@ class Observation:
     lights: List[TrafficLight] = field(default_factory=list)
     speed_limit: float = 13.9  # m/s (50 km/h)
     images: Optional[np.ndarray] = None  # (n_cams, H, W, 3) uint8 on camera frames, else None
+    tele_image: Optional[np.ndarray] = None  # (H, W, 3) narrow forward camera for traffic lights
 
 
 @dataclass

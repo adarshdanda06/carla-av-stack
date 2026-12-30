@@ -18,7 +18,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer, bev_labels  # noqa: E402
+from avstack.perception.render import BEVGrid, MapRaster, SurroundRenderer, bev_labels, light_props  # noqa: E402
 from avstack.sim.scenarios import DATA_SCENARIOS  # noqa: E402
 from avstack.sim.toyworld import ToyWorld  # noqa: E402
 from avstack.stack import DrivingStack, StackConfig  # noqa: E402
@@ -40,7 +40,8 @@ def record(name: str, seed: int, every: int, grid: BEVGrid):
         if k % every == 0:
             ag = world.visible_agents()
             e = world.ego
-            imgs.append(renderer.render(e.x, e.y, e.yaw, ag, rng))
+            props = [p for l in obs.lights for p in light_props(sc.route, l.stop_s, l.state, sc.road_right)]
+            imgs.append(renderer.render(e.x, e.y, e.yaw, ag, rng, props=props))
             labels.append(bev_labels(grid, raster, e.x, e.y, e.yaw, ag))
         if world.ego_s() >= sc.route.length - 6:
             break
@@ -59,15 +60,16 @@ def main():
     ap.add_argument("--val-frac", type=float, default=0.15)
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "bev_v1.npz"))
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     grid = BEVGrid()
     names = list(DATA_SCENARIOS)
-    weights = np.array([3.0 if n == "random_traffic" else 1.0 for n in names])
+    weights = np.array([{"random_traffic": 4.0, "pedestrian_crossing": 2.0, "light_course": 2.0}.get(n, 1.0) for n in names])
     weights /= weights.sum()
-    pick = np.random.default_rng(0).choice(len(names), size=args.episodes, p=weights)
+    pick = np.random.default_rng(args.seed).choice(len(names), size=args.episodes, p=weights)
     t0 = time.time()
     X, Y, split, scen = [], [], [], []
-    jobs = [(names[ni], 1000 + ep, args.every) for ep, ni in enumerate(pick)]
+    jobs = [(names[ni], 1000 + 10000 * args.seed + ep, args.every) for ep, ni in enumerate(pick)]
     with mp.Pool(args.workers) as pool:
         results = pool.map(_job, jobs)
     for ep, (ni, (imgs, labels)) in enumerate(zip(pick, results)):

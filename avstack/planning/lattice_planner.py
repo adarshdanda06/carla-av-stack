@@ -144,7 +144,8 @@ class LatticePlanner(RulePlanner):
     def plan(self, obs: Observation, preds: List[PredictedTrajectory], dt: float) -> Plan:
         ego = obs.ego
         s_ego, d_ego, self._hint = self.route.project(ego.x, ego.y, hint=self._hint)
-        v_cap = self._speed_cap(s_ego, obs.speed_limit)
+        v_ped = self._pedestrian_cap(obs, s_ego)
+        v_cap = min(self._speed_cap(s_ego, obs.speed_limit), v_ped)
 
         cands = self._candidates(ego, s_ego, d_ego)
         # Only pull into an opposing lane if we could see oncoming traffic far enough ahead
@@ -181,7 +182,7 @@ class LatticePlanner(RulePlanner):
                                                            preds, path=chosen.path)
         if gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1:
             gap = gap - self.lat.pass_ready_gap
-        reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else "curve"
+        reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)
         if light_gap is not None and (gap is None or light_gap < gap):
             gap, v_lead, reason = light_gap + self.idm.s0 * 0.5, 0.0, "red_light"

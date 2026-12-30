@@ -33,6 +33,7 @@ class StackConfig:
     track: bool = True  # run noisy detections through the tracker (always on for camera perception)
     perception: str = "gt"  # "gt" (ground truth, optionally noised) or "camera" (learned BEV model)
     model_path: str = ""  # weights for perception="camera"
+    light_model_path: str = ""  # traffic-light classifier; empty = light states come from the map
 
 
 class DrivingStack:
@@ -65,6 +66,11 @@ class DrivingStack:
             self.tracker = Tracker(pos_std=0.6, confirm_hits=2, max_misses=6)
         elif self.cfg.perception != "gt":
             raise ValueError(f"unknown perception {self.cfg.perception!r}")
+        self.light = None
+        self.light_state = {}  # stop_s -> last confident state seen by the camera
+        if self.cfg.light_model_path:
+            from avstack.perception.light_model import LightPerception
+            self.light = LightPerception(self.cfg.light_model_path)
 
     def perceive(self, obs: Observation):
         """Camera model + tracker, or ground truth optionally corrupted to mimic a detector."""
@@ -92,8 +98,22 @@ class DrivingStack:
         self.tracker.update(obs.t, dets)
         return self.tracker.agents()
 
+    def perceive_lights(self, obs: Observation):
+        """Stop lines come from the map; their colour comes from the tele camera."""
+        from avstack.perception.light_model import relevant_light
+        s_ego, _, _ = self.planner.route.project(obs.ego.x, obs.ego.y, hint=self.planner._hint)
+        i = relevant_light(obs.lights, s_ego + obs.ego.length / 2)
+        if i is not None and obs.tele_image is not None:
+            seen = self.light(obs.tele_image)
+            if seen != "none":
+                self.light_state[obs.lights[i].stop_s] = seen
+        # a light the camera hasn't confirmed yet is assumed green; it gets checked as we approach
+        return [replace(l, state=self.light_state.get(l.stop_s, "green")) for l in obs.lights]
+
     def step(self, obs: Observation, dt: float) -> Control:
         obs = replace(obs, agents=self.perceive(obs))
+        if self.light is not None:
+            obs = replace(obs, lights=self.perceive_lights(obs))
         if hasattr(self.predictor, "ego"):
             self.predictor.ego = obs.ego
         preds = self.predictor.predict(obs.t, obs.agents)

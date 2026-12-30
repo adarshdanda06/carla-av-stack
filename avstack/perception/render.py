@@ -158,9 +158,13 @@ def _clip_near(poly: np.ndarray, near: float = 0.3) -> np.ndarray:
     return np.array(out)
 
 
+CLOTHES = np.array([[200, 60, 60], [40, 60, 150], [30, 30, 30], [220, 220, 210], [90, 140, 60], [230, 170, 40],
+                    [120, 80, 50], [150, 60, 160], [180, 30, 30], [70, 70, 80]])
+
+
 def agent_color(kind: str, agent_id: int) -> np.ndarray:
-    if kind == "pedestrian":
-        return np.array([200, 60, 60], dtype=np.float32)
+    if kind == "pedestrian":  # varied clothing, so colour alone can't tell people from cars
+        return CLOTHES[np.random.default_rng(agent_id * 104729 + 11).integers(len(CLOTHES))].astype(np.float32)
     if kind == "static":
         return np.array([230, 140, 40], dtype=np.float32)
     rng = np.random.default_rng(agent_id * 7919 + 3)
@@ -177,8 +181,9 @@ class SurroundRenderer:
         self.cams = cams or default_rig()
         self._rays = [_ground_rays(c) for c in self.cams]
 
-    def render(self, ego_x: float, ego_y: float, ego_yaw: float, agents, rng: np.random.Generator = None) -> np.ndarray:
-        """Return (n_cams, H, W, 3) uint8 images."""
+    def render(self, ego_x: float, ego_y: float, ego_yaw: float, agents, rng: np.random.Generator = None,
+               props: Sequence["Prop"] = ()) -> np.ndarray:
+        """Return (n_cams, H, W, 3) uint8 images. ``props`` are extra solid boxes (traffic lights)."""
         c, s = np.cos(ego_yaw), np.sin(ego_yaw)
         R_we = np.array([[c, -s], [s, c]])  # ego -> world (2D)
         imgs = []
@@ -195,13 +200,24 @@ class SurroundRenderer:
             draw = ImageDraw.Draw(img)
             # boxes, far to near
             polys = []
+            solids = []
             for a in agents:
-                ex, ey = R_we.T @ (np.array([a.x, a.y]) - [ego_x, ego_y])
+                if a.kind == "pedestrian":  # dark legs and a coloured torso
+                    solids.append((a.x, a.y, a.yaw, 0.35, 0.45, 0.85, 0.0, np.array([45, 45, 55], np.float32)))
+                    solids.append((a.x, a.y, a.yaw, a.length * 0.7, a.width, 0.75, 0.85, agent_color(a.kind, a.id)))
+                    solids.append((a.x, a.y, a.yaw, 0.25, 0.25, 0.25, 1.6, np.array([200, 160, 130], np.float32)))
+                else:
+                    solids.append((a.x, a.y, a.yaw, a.length, a.width, HEIGHT.get(a.kind, 1.5), 0.0,
+                                   agent_color(a.kind, a.id)))
+            solids += [(p.x, p.y, p.yaw, p.length, p.width, p.height, p.z0, np.asarray(p.color, np.float32))
+                       for p in props]
+            for (ax, ay, ayaw, length, width, height, z0, base) in solids:
+                ex, ey = R_we.T @ (np.array([ax, ay]) - [ego_x, ego_y])
                 if ex * ex + ey * ey > 80.0 ** 2:
                     continue
-                verts = _box_vertices(ex, ey, a.yaw - ego_yaw, a.length, a.width, HEIGHT.get(a.kind, 1.5))
+                verts = _box_vertices(ex, ey, ayaw - ego_yaw, length, width, height)
+                verts[:, 2] += z0
                 vc = (cam.R_cam_from_ego @ (verts - cam.t_ego).T).T
-                base = agent_color(a.kind, a.id)
                 for fi, face in enumerate(FACES):
                     p = _clip_near(vc[list(face)])
                     if len(p) < 3:
@@ -217,6 +233,44 @@ class SurroundRenderer:
                 arr = arr * rng.uniform(0.8, 1.2) + rng.normal(0, 4.0, arr.shape)
             imgs.append(np.clip(arr, 0, 255).astype(np.uint8))
         return np.stack(imgs)
+
+
+# ---------------------------------------------------------------------------------------
+# Traffic lights
+# ---------------------------------------------------------------------------------------
+@dataclass
+class Prop:
+    x: float
+    y: float
+    yaw: float
+    length: float
+    width: float
+    height: float
+    z0: float
+    color: tuple
+
+
+LAMP = {"red": (255, 40, 30), "yellow": (255, 200, 20), "green": (40, 255, 90)}
+LAMP_Z = {"red": 0.85, "yellow": 0.47, "green": 0.09}  # above the bottom of the head
+
+
+def light_props(route: Polyline, stop_s: float, state: str, road_right: float) -> List[Prop]:
+    """A far-side signal: pole and head on the right, 12 m past the stop line, facing the ego."""
+    x, y, yaw = route.point_at(stop_s + 12.0)
+    d = -(road_right + 1.0)
+    px, py = x - d * np.sin(yaw), y + d * np.cos(yaw)
+    back = yaw + np.pi  # the lamp face points back down the road
+    out = [Prop(px, py, yaw, 0.2, 0.2, 2.8, 0.0, (60, 60, 60)),  # pole
+           Prop(px, py, yaw, 0.35, 0.5, 1.2, 2.8, (30, 30, 30))]  # head
+    if state in LAMP:
+        fx, fy = px + 0.2 * np.cos(back), py + 0.2 * np.sin(back)
+        out.append(Prop(fx, fy, yaw, 0.06, 0.34, 0.3, 2.8 + LAMP_Z[state], LAMP[state]))
+    return out
+
+
+def tele_camera() -> Camera:
+    """Narrow forward camera for traffic lights, tilted slightly up."""
+    return Camera(yaw=0.0, width=192, height=96, hfov=np.radians(30.0), pitch=np.radians(-3.0))
 
 
 # ---------------------------------------------------------------------------------------
