@@ -267,3 +267,45 @@ def test_phantom_car_beyond_sensor_range_makes_the_turn_wait():
     assert planner._crossing_gap(ego, 58.0, [], 13.9) is not None
     planner.sensor_range = 160.0  # long-range view: the approach is visible, go
     assert planner._crossing_gap(ego, 58.0, [], 13.9) is None
+
+
+def test_radar_sees_far_cars_and_measures_closing_speed():
+    from avstack.perception.radar import RadarSim, radar_detections, road_points
+    from avstack.types import Agent, EgoState
+    route = Polyline(np.stack([np.linspace(0, 300, 301), np.zeros(301)], axis=1))
+    ego = EgoState(x=0.0, y=0.0, yaw=0.0, speed=5.0)
+    car = Agent(1, "vehicle", 120.0, 3.5, np.pi, 12.0, 4.6, 1.9)  # oncoming, 120 m ahead
+    sim = RadarSim(seed=0)
+    pts = road_points(route, (0.0, 3.5))
+    hits = []
+    for _ in range(40):
+        d = radar_detections(sim.scan(ego, [car]), ego, pts)
+        hits += [x for x in d if abs(x.x - 120) < 4]
+    assert len(hits) > 25  # detected in most frames
+    v = np.mean([h.los[2] for h in hits])
+    assert abs(v - (-12.0)) < 0.5  # its own velocity along the line of sight
+    # roadside clutter never becomes a detection
+    poles = np.vstack([route.offset(7.0)[::30], route.offset(-3.5)[::30]])
+    sim2 = RadarSim(seed=1, roadside=poles)
+    for yaw in (0.0, 0.08):  # also while turning, when the poles sweep across the beam
+        e2 = EgoState(x=0.0, y=0.0, yaw=yaw, speed=5.0)
+        dets = [d for _ in range(20) for d in radar_detections(sim2.scan(e2, []), e2, pts)]
+        # far poles can land near a lane (bearing error grows with range), but they never
+        # look like a moving car, and the stack never starts a track from a stationary radar return
+        assert all(abs(d.los[2]) < 1.0 for d in dets)
+
+
+def test_tracker_fuses_radar_velocity_fast():
+    from avstack.perception.bev_perception import Tracker
+    from avstack.perception.radar import RadarSim, radar_detections, road_points
+    from avstack.types import Agent, EgoState
+    route = Polyline(np.stack([np.linspace(0, 300, 301), np.zeros(301)], axis=1))
+    ego = EgoState(x=0.0, y=0.0, yaw=0.0, speed=0.0)
+    sim, pts, tr = RadarSim(seed=3), road_points(route, (0.0, 3.5)), Tracker(confirm_hits=2, max_misses=6)
+    for k in range(10):  # half a second at 20 Hz
+        car = Agent(1, "vehicle", 130.0 - 12.0 * 0.05 * k, 3.5, np.pi, 12.0, 4.6, 1.9)
+        tr.update(0.05 * k, radar_detections(sim.scan(ego, [car]), ego, pts), count_misses=False,
+                  spawn_beyond=40.0)
+    ags = tr.agents()
+    assert len(ags) == 1
+    assert abs(ags[0].speed - 12.0) < 1.5

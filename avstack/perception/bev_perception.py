@@ -9,7 +9,7 @@ velocity from smoothed displacement, heading from velocity once the object moves
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy import ndimage
@@ -29,6 +29,9 @@ class Detection:
     yaw: float
     score: float
     std: float = 0.0  # expected position error, m (0 = use the tracker's default)
+    cov: Optional[np.ndarray] = None  # full 2x2 position covariance (radar: tight in range, loose across)
+    los: Optional[Tuple[float, float, float]] = None  # radar: unit line of sight (ux, uy) and the
+    # target's measured velocity along it, m/s
 
 
 def detect(probs: np.ndarray, grid: BEVGrid, ego_x: float, ego_y: float, ego_yaw: float,
@@ -83,13 +86,24 @@ class Track:
         self.state = F @ self.state
         self.P = F @ self.P @ F.T + G @ G.T * self.q
 
-    def correct(self, x: float, y: float, std: float = 0.0):
-        if std > 0:
-            self.R = np.eye(2) * std ** 2
+    def correct(self, x: float, y: float, std: float = 0.0, cov=None, los=None):
+        """Position update; with ``los`` (radar) also the velocity along the line of sight."""
+        if cov is not None:
+            R = np.asarray(cov, dtype=float)
+        else:
+            if std > 0:
+                self.R = np.eye(2) * std ** 2
+            R = self.R
         Hm = np.zeros((2, 4))
         Hm[0, 0] = Hm[1, 1] = 1.0
-        innov = np.array([x, y]) - Hm @ self.state
-        S = Hm @ self.P @ Hm.T + self.R
+        z = [x, y]
+        if los is not None:
+            ux, uy, v = los
+            Hm = np.vstack([Hm, [0.0, 0.0, ux, uy]])
+            z = [x, y, v]
+            R = np.block([[R, np.zeros((2, 1))], [np.zeros((1, 2)), np.array([[0.3 ** 2]])]])
+        innov = np.array(z) - Hm @ self.state
+        S = Hm @ self.P @ Hm.T + R
         K = self.P @ Hm.T @ np.linalg.inv(S)
         self.state = self.state + K @ innov
         self.P = (np.eye(4) - K @ Hm) @ self.P
@@ -117,7 +131,12 @@ class Tracker:
     tracks: Dict[int, Track] = field(default_factory=dict)
     _next_id: int = 1
 
-    def update(self, t: float, dets: List[Detection]) -> None:
+    def update(self, t: float, dets: List[Detection], count_misses: bool = True,
+               spawn_beyond: float = 0.0, origin=(0.0, 0.0)) -> None:
+        """One frame of detections. A second sensor in the same frame (radar after the cameras)
+        calls this again with ``count_misses=False``, so tracks it can't see (pedestrians, cars
+        behind us) are not punished, and with ``spawn_beyond`` so it only starts new tracks
+        where the cameras can't see (farther than that from ``origin``)."""
         for tr in self.tracks.values():
             tr.predict(t)
         pairs = []
@@ -126,7 +145,8 @@ class Tracker:
                 if d.kind != tr.kind:
                     continue
                 dist = np.hypot(d.x - tr.x, d.y - tr.y)
-                if dist < max(self.gate, 2.5 * d.std):  # far, coarse detections get a wider gate
+                spread = float(np.sqrt(np.max(np.linalg.eigvalsh(d.cov)))) if d.cov is not None else d.std
+                if dist < max(self.gate, 2.5 * spread):  # far, coarse detections get a wider gate
                     pairs.append((dist, ti, di))
         used_t, used_d = set(), set()
         for dist, ti, di in sorted(pairs):
@@ -135,7 +155,7 @@ class Tracker:
             used_t.add(ti)
             used_d.add(di)
             tr, d = self.tracks[ti], dets[di]
-            tr.correct(d.x, d.y, d.std)
+            tr.correct(d.x, d.y, d.std, d.cov, d.los)
             if tr.speed > 1.5:
                 tr.yaw = float(np.arctan2(tr.state[3], tr.state[2]))
             else:  # blob axis, flipped to stay near the last heading
@@ -143,14 +163,20 @@ class Tracker:
             tr.hits += 1
             tr.misses = 0
         for ti, tr in list(self.tracks.items()):
-            if ti not in used_t:
+            if ti not in used_t and count_misses:
                 tr.misses += 1
                 if tr.misses > self.max_misses:
                     del self.tracks[ti]
         for di, d in enumerate(dets):
             if di not in used_d:
-                self.tracks[self._next_id] = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t,
-                                                   d.std or self.pos_std, self.accel_std)
+                if spawn_beyond and np.hypot(d.x - origin[0], d.y - origin[1]) < spawn_beyond:
+                    continue
+                tr = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t, d.std or self.pos_std, self.accel_std)
+                if d.los is not None:  # start with the measured closing speed instead of zero
+                    ux, uy, v = d.los
+                    tr.state[2:] = [v * ux, v * uy]
+                    tr.P[2, 2] = tr.P[3, 3] = 4.0
+                self.tracks[self._next_id] = tr
                 self._next_id += 1
 
     def agents(self) -> List[Agent]:

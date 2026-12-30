@@ -90,7 +90,13 @@ class LatticePlanner(RulePlanner):
             if abs(dT - d_ego) < 0.3:
                 out.append(Candidate(dT, 0.0, self._frenet_path(s_ego, d_ego, d0p, dT, 10.0)))
                 continue
-            for L in self.lat.change_lengths:
+            lengths = list(self.lat.change_lengths)
+            if ego.speed < 3.0:
+                # Crawling: allow a tight swerve. After an aborted pass the car can end up close
+                # behind the obstacle, half out of its lane, where every 10 m path still clips the
+                # obstacle's corner and the planner would wait forever.
+                lengths = [5.0, 7.0] + lengths
+            for L in lengths:
                 L = max(L, 1.5 * ego.speed)  # lane changes stretch out with speed
                 out.append(Candidate(dT, L, self._frenet_path(s_ego, d_ego, d0p, dT, L)))
         return out

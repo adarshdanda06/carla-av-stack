@@ -62,6 +62,7 @@ class RulePlanner:
         self._curve_speed = self._precompute_curve_speed()
         self.crossing_lanes = []  # Polylines of crossing lanes from the map, in their driving direction
         self.sensor_range = float("inf")  # how far perception can see, m
+        self.radar_cone = None  # (range m, half angle rad) of a forward radar, if fitted
 
     def _precompute_curve_speed(self) -> np.ndarray:
         dyaw = np.gradient(np.unwrap(self.route.yaw))
@@ -163,13 +164,42 @@ class RulePlanner:
             i_near = int(np.argmin(dist))
             if dist[i_near] > 40.0:
                 continue  # this crossing is not close yet
-            upstream = np.where((np.arange(len(dist)) < i_near) & (dist >= self.sensor_range))[0]
+            seen = dist < self.sensor_range
+            if self.radar_cone is not None:
+                rr, half = self.radar_cone
+                bearing = np.arctan2(lane.xy[:, 1] - ego.y, lane.xy[:, 0] - ego.x) - ego.yaw
+                bearing = (bearing + np.pi) % (2 * np.pi) - np.pi
+                seen |= (dist < rr) & (np.abs(bearing) < half)
+            upstream = np.where((np.arange(len(dist)) < i_near) & ~seen)[0]
             if len(upstream) == 0:
                 continue  # we can see the whole approach
             i = int(upstream[-1])
             out.append(Agent(-1000 - k, "vehicle", float(lane.xy[i, 0]), float(lane.xy[i, 1]),
                              float(lane.yaw[i]), max(speed, 8.0), 4.6, 1.9))
         return out
+
+    def _snap_to_lane(self, a):
+        """Map matching: put a crossing vehicle on the centre of the crossing lane it is in.
+
+        Far tracks (radar at 80 m and more) can be a metre or more off sideways. Without this,
+        that noise moves where its lane seems to start, and a car stopped 2 m short of the
+        lane can suddenly look like it is already inside it and drive on."""
+        if a.kind == "pedestrian" or not self.crossing_lanes:
+            return a
+        best = None
+        for lane in self.crossing_lanes:
+            d = np.hypot(lane.xy[:, 0] - a.x, lane.xy[:, 1] - a.y)
+            i = int(np.argmin(d))
+            if d[i] < 3.0 and (best is None or d[i] < best[0]):
+                best = (d[i], lane, i)
+        if best is None:
+            return a
+        _, lane, i = best
+        yaw = float(lane.yaw[i])
+        if np.cos(a.yaw - yaw) < 0 and a.speed > 1.0:
+            return a  # going against the lane's direction; leave it as tracked
+        from dataclasses import replace
+        return replace(a, x=float(lane.xy[i, 0]), y=float(lane.xy[i, 1]), yaw=yaw)
 
     def _crossing_gap(self, ego: EgoState, s_ego: float, agents, v_cap: float) -> Optional[float]:
         """Gap acceptance for crossing traffic.
@@ -181,7 +211,7 @@ class RulePlanner:
         Returns the gap to the nearest stopping point, or None.
         """
         best = None
-        agents = list(agents) + self._phantoms(ego, v_cap)
+        agents = [self._snap_to_lane(a) for a in agents] + self._phantoms(ego, v_cap)
         sl = slice(max(self._hint - 10, 0), min(self._hint + 200, len(self.route.s)))
         pts, ss, yaws = self.route.xy[sl], self.route.s[sl], self.route.yaw[sl]
         nose = s_ego + ego.length / 2

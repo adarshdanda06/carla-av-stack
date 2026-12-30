@@ -53,6 +53,14 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
         tele = SurroundRenderer(raster, cams=[tele_camera()]) if (cfg.light_model_path or cfg.longrange_model_path) else None
         grid = BEVGrid()
         cam_rng = np.random.default_rng(seed + 777)
+        radar_sim = None
+        if cfg.radar:
+            from avstack.perception.radar import RadarSim
+            # a pole or sign every 15 m on both sides, 2 m off the road edge
+            step = 30  # route points are 0.5 m apart
+            poles = np.vstack([sc.route.offset(sc.road_left + 2.0)[::step],
+                               sc.route.offset(-(sc.road_right + 2.0))[::step]])
+            radar_sim = RadarSim(seed=seed, roadside=poles)
         det = {"tp": 0, "fn": 0, "fp": 0, "err": []}
 
     speeds, yaws, lat_err, trace = [], [], [], []
@@ -66,6 +74,8 @@ def run_episode(scenario_name: str, seed: int, cfg: StackConfig, dt: float = 0.0
             if tele is not None:
                 props = [p for l in obs.lights for p in light_props(sc.route, l.stop_s, l.state, sc.road_right)]
                 obs = replace(obs, tele_image=tele.render(e.x, e.y, e.yaw, obs.agents, cam_rng, props=props)[0])
+            if radar_sim is not None:
+                obs = replace(obs, radar=radar_sim.scan(e, obs.agents))
         u = stack.step(obs, dt)
         if camera and tick % perception_every == 0:
             gt = [a for a in obs.agents if _in_bev(obs.ego, a, grid)]

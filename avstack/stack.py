@@ -36,6 +36,7 @@ class StackConfig:
     light_model_path: str = ""  # traffic-light classifier; empty = light states come from the map
     longrange_model_path: str = ""  # tele-camera lane occupancy out to 160 m (camera perception only)
     trust_longrange: bool = False  # ablation: let the long-range model extend the sensor range to 160 m
+    radar: bool = False  # fuse a forward radar (150 m, 45 degree view) into the camera tracks
 
 
 class DrivingStack:
@@ -67,6 +68,17 @@ class DrivingStack:
             self.planner.sensor_range = 44.8  # see the note above on the long-range model
             if self.cfg.trust_longrange and self.cfg.longrange_model_path:
                 self.planner.sensor_range = 160.0
+        self.radar_cfg = None
+        if self.cfg.radar and self.cfg.perception == "camera":
+            from avstack.perception.radar import RadarConfig, road_points
+            self.radar_cfg = RadarConfig()
+            # forward view now reaches the radar's range inside its cone; to the sides, still 44.8 m
+            self.planner.radar_cone = (self.radar_cfg.range_m, self.radar_cfg.half_fov)
+            if isinstance(self.planner, LatticePlanner):
+                self.planner.lat.sensor_range = self.radar_cfg.range_m
+            self.road_pts = road_points(route, tuple(lanes) + tuple(opposing_lanes), crossing_lanes)
+        self.route = route
+        self.lanes, self.opposing = tuple(lanes), tuple(opposing_lanes)
         self.controller = VehicleController(lateral=self.cfg.lateral)
         self.last_plan: Plan = None
         self.tracker = Tracker(pos_std=max(self.cfg.pos_noise, 0.3))
@@ -99,7 +111,22 @@ class DrivingStack:
                     s_ego, _, _ = self.planner.route.project(e.x, e.y, hint=self.planner._hint)
                     dets = dets + self.longrange(obs.tele_image, self.planner.route, s_ego)
                 self.tracker.update(obs.t, dets)
-            return self.tracker.agents()
+                if self.radar_cfg is not None and obs.radar is not None:
+                    from avstack.perception.radar import radar_detections
+                    rdets = radar_detections(obs.radar, e, self.road_pts, self.radar_cfg)
+                    # Radar corrects every track it sees, but only starts tracks beyond the cameras'
+                    # view, and only for moving targets: far stationary returns are mostly poles and
+                    # signs whose bearing error puts them on the road, so a stopped car out there
+                    # waits for the cameras to confirm it (usual radar practice).
+                    moving = [d for d in rdets if abs(d.los[2]) > 1.5]
+                    still = [d for d in rdets if abs(d.los[2]) <= 1.5]
+                    self.tracker.update(obs.t, moving, count_misses=False, spawn_beyond=40.0, origin=(e.x, e.y))
+                    self.tracker.update(obs.t, still, count_misses=False, spawn_beyond=float("inf"),
+                                        origin=(e.x, e.y))
+            agents = self.tracker.agents()
+            if self.radar_cfg is not None:
+                agents = [self._lane_match(a, obs.ego) for a in agents]
+            return agents
         if c.pos_noise == 0 and c.yaw_noise == 0 and c.miss_rate == 0:
             return obs.agents
         out = []
@@ -116,6 +143,27 @@ class DrivingStack:
         dets = [Detection(kind.get(a.kind, a.kind), a.x, a.y, a.yaw, 1.0) for a in out]
         self.tracker.update(obs.t, dets)
         return self.tracker.agents()
+
+    def _lane_match(self, a, ego):
+        """Map-aided tracking for far cars: radar bearing is off by a metre or two at 100 m, so a
+        far car is placed in the lane that fits its direction of travel. Coming toward us on
+        our road means the oncoming lane; going our way means one of ours. Near cars (camera
+        range) and cars off our road are left as tracked."""
+        if a.kind == "pedestrian" or a.speed < 1.5 or np.hypot(a.x - ego.x, a.y - ego.y) < 40.0:
+            return a
+        s, d, i = self.route.project(a.x, a.y)
+        if abs(d) > 6.0 or s <= 0.0 or s >= self.route.length:
+            return a
+        ryaw = float(self.route.yaw[i])
+        oncoming = np.cos(a.yaw - ryaw) < -0.5
+        same = [l for l in self.lanes if l not in self.opposing]
+        cands = self.opposing if oncoming else same
+        if not cands:
+            return a
+        d_new = min(cands, key=lambda l: abs(l - d))
+        nx, ny = -np.sin(ryaw), np.cos(ryaw)
+        yaw = ryaw + np.pi if oncoming else ryaw
+        return replace(a, x=a.x + (d_new - d) * nx, y=a.y + (d_new - d) * ny, yaw=float(yaw))
 
     def perceive_lights(self, obs: Observation):
         """Stop lines come from the map; their colour comes from the tele camera."""

@@ -95,6 +95,8 @@ def main():
                                                if args.longrange_model else "")
         if args.longrange_model:
             ABLATIONS["camera_full_trust_longrange"] = replace(ABLATIONS["camera_full"], trust_longrange=True)
+        # forward radar instead of the long-range camera model
+        ABLATIONS["camera_full_radar"] = replace(ABLATIONS["camera_full"], longrange_model_path="", radar=True)
     if args.configs:
         configs = {k: ABLATIONS[k] for k in args.configs}
     else:
