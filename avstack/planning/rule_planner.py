@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from avstack.geometry import Polyline, wrap_angle
+from avstack.geometry import Polyline, box_corners, wrap_angle
 from avstack.types import EgoState, Observation, Plan, PredictedTrajectory
 
 
@@ -46,6 +46,8 @@ class PlannerConfig:
     conflict_buffer: float = 6.0  # m beyond the ego's nose that still counts as a conflict
     min_rollout_speed: float = 3.0  # ego speed assumed when checking future conflicts
     use_prediction: bool = True  # False: only objects already in the corridor count
+    crossing_margin: float = 0.6  # extra lateral clearance from a crossing car's lane, m
+    crossing_time_margin: float = 2.0  # we must clear its lane this long before it arrives, s
     ped_caution_dist: float = 35.0  # look this far ahead for pedestrians near the road, m
     ped_caution_lat: float = 5.5  # ... within this lateral distance of the route centre, m
     ped_caution_speed: float = 7.0  # and pass them no faster than this, m/s
@@ -103,8 +105,8 @@ class RulePlanner:
         v_roll = max(ego.speed, self.cfg.min_rollout_speed)
         for p in preds:
             a = p.agent
-            if self._already_in_path(ego, a):
-                continue  # stopping here would block its lane: keep going and clear it
+            if self._is_crossing(ego, a):
+                continue  # handled by gap acceptance in _crossing_gap
             times = np.concatenate([[0.0], p.times]) if self.cfg.use_prediction else np.array([0.0])
             xy = np.vstack([[a.x, a.y], p.xy]) if self.cfg.use_prediction else np.array([[a.x, a.y]])
             yaws = np.concatenate([[a.yaw], p.yaw]) if self.cfg.use_prediction else np.array([a.yaw])
@@ -129,17 +131,64 @@ class RulePlanner:
         return best_gap, best_v, best_id
 
     @staticmethod
-    def _already_in_path(ego: EgoState, a) -> bool:
-        """True if the ego already sits in the lane of a crossing agent that is heading at it.
-        Once committed to a crossing, the safe move is to clear the lane, not to stop in it."""
-        if a.kind == "pedestrian" or a.speed < 1.0:
-            return False
-        if abs(wrap_angle(a.yaw - ego.yaw)) < np.radians(35):
-            return False  # same direction: an ordinary lead or follower
-        c, s = np.cos(a.yaw), np.sin(a.yaw)
-        dx, dy = ego.x - a.x, ego.y - a.y
-        ahead, side = c * dx + s * dy, -s * dx + c * dy
-        return ahead > 0 and abs(side) < (a.width / 2 + ego.width / 2 + 0.3) and ego.speed > 0.5
+    def _is_crossing(ego: EgoState, a) -> bool:
+        """A moving vehicle whose heading cuts across ours (junction traffic)."""
+        return a.kind != "pedestrian" and a.speed >= 1.0 and abs(wrap_angle(a.yaw - ego.yaw)) >= np.radians(35)
+
+    @staticmethod
+    def _time_to_cover(dist: float, v0: float, v_max: float, a: float) -> float:
+        """Seconds to drive ``dist`` starting at v0, accelerating at ``a`` up to v_max."""
+        if dist <= 0:
+            return 0.0
+        v_max = max(v_max, 0.5)
+        if v0 >= v_max:
+            return dist / v_max
+        d_acc = (v_max ** 2 - v0 ** 2) / (2 * a)
+        if dist <= d_acc:
+            return (-v0 + np.sqrt(v0 ** 2 + 2 * a * dist)) / a
+        return (v_max - v0) / a + (dist - d_acc) / v_max
+
+    def _crossing_gap(self, ego: EgoState, s_ego: float, agents, v_cap: float) -> Optional[float]:
+        """Gap acceptance for crossing traffic.
+
+        For each crossing vehicle, find the stretch of our route [s_in, s_out] where our body
+        would overlap its lane. If we are already inside that stretch we keep going and clear it.
+        Otherwise we go only if we can clear it with a safety margin before the vehicle arrives,
+        or if it will be gone before we get there; if not, we stop short of s_in.
+        Returns the gap to the nearest stopping point, or None.
+        """
+        best = None
+        sl = slice(max(self._hint - 10, 0), min(self._hint + 200, len(self.route.s)))
+        pts, ss, yaws = self.route.xy[sl], self.route.s[sl], self.route.yaw[sl]
+        nose = s_ego + ego.length / 2
+        for a in agents:
+            if not self._is_crossing(ego, a):
+                continue
+            c, s = np.cos(a.yaw), np.sin(a.yaw)
+            rel = np.abs(np.sin(yaws - a.yaw))
+            reach = 0.5 * (ego.length * rel + ego.width * np.sqrt(1 - rel ** 2))
+            side = -s * (pts[:, 0] - a.x) + c * (pts[:, 1] - a.y)
+            inside = np.abs(side) < a.width / 2 + reach + self.cfg.crossing_margin
+            if not inside.any():
+                continue
+            idx = np.where(inside)[0]
+            s_in, s_out = ss[idx[0]], ss[idx[-1]]
+            along = c * (pts[idx, 0] - a.x) + s * (pts[idx, 1] - a.y)
+            if along.max() < -a.length:
+                continue  # it has already crossed our path
+            if nose >= s_in - 0.5 and s_ego - ego.length / 2 <= s_out:
+                continue  # committed: clear the lane
+            v_a = max(a.speed, 0.1)
+            t_arrive = max(along.min(), 0.0) / v_a
+            t_gone = (along.max() + a.length) / v_a
+            t_clear = self._time_to_cover(s_out + ego.length / 2 - s_ego, ego.speed, v_cap, self.idm.a_max)
+            t_reach = self._time_to_cover(s_in - nose, ego.speed, v_cap, self.idm.a_max)
+            if t_clear + self.cfg.crossing_time_margin < t_arrive or t_gone + 0.5 < t_reach:
+                continue  # safe gap, or it will be gone before we get there
+            gap = s_in - nose - 2.0  # stop 2 m short of its lane
+            if best is None or gap < best:
+                best = gap
+        return best
 
     def _lead_from_lights(self, obs: Observation, s_ego: float) -> Optional[float]:
         nose = s_ego + obs.ego.length / 2
@@ -164,6 +213,9 @@ class RulePlanner:
         v_cap = min(self._speed_cap(s_ego, obs.speed_limit), v_ped)
 
         gap, v_lead, lead_id = self._lead_from_predictions(ego, s_ego, preds)
+        cross = self._crossing_gap(ego, s_ego, obs.agents, v_cap)
+        if cross is not None and (gap is None or cross < gap):
+            gap, v_lead, lead_id = cross + self.idm.s0, 0.0, "crossing"
         reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)
         if light_gap is not None and (gap is None or light_gap < gap):

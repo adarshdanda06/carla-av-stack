@@ -180,7 +180,10 @@ class LatticePlanner(RulePlanner):
 
         gap, v_lead, lead_id = self._lead_from_predictions(ego, chosen.path.project(ego.x, ego.y)[0],
                                                            preds, path=chosen.path)
-        if gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1:
+        cross = self._crossing_gap(ego, s_ego, obs.agents, v_cap)
+        if cross is not None and (gap is None or cross + self.idm.s0 < gap):
+            gap, v_lead, lead_id = cross + self.idm.s0, 0.0, "crossing"
+        elif gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1:
             gap = gap - self.lat.pass_ready_gap
         reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)

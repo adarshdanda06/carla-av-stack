@@ -222,10 +222,19 @@ def test_planner_slows_near_roadside_pedestrian():
     assert plan_with.reason == "pedestrian_caution"
 
 
-def test_ego_in_crossing_lane_does_not_yield_to_oncoming():
+def test_gap_acceptance_for_crossing_traffic():
     from avstack.planning.rule_planner import RulePlanner
-    ego = EgoState(x=68.0, y=3.5, yaw=np.pi / 4, speed=4.0)  # mid-turn, sitting in the oncoming lane
-    oncoming = Agent(1, "vehicle", 85.0, 3.5, np.pi, 10.0, 4.6, 1.9)  # heading straight at it
-    assert RulePlanner._already_in_path(ego, oncoming)
-    away = Agent(2, "vehicle", 50.0, 3.5, np.pi, 10.0, 4.6, 1.9)  # already past the ego
-    assert not RulePlanner._already_in_path(ego, away)
+    from avstack.sim.scenarios import unprotected_left
+    sc = unprotected_left(np.random.default_rng(0))
+    planner = RulePlanner(sc.route)
+    x, y, yaw = sc.route.point_at(55.0)  # just before the turn
+    ego = EgoState(x=x, y=y, yaw=yaw, speed=5.0)
+    planner._hint = sc.route.project(x, y)[2]
+    near = Agent(1, "vehicle", 85.0, 3.5, np.pi, 11.0, 4.6, 1.9)  # arrives in under 2 s
+    far = Agent(2, "vehicle", 160.0, 3.5, np.pi, 11.0, 4.6, 1.9)  # arrives in about 8 s
+    assert planner._crossing_gap(ego, 55.0, [near], 13.9) is not None  # wait
+    assert planner._crossing_gap(ego, 55.0, [far], 13.9) is None  # go
+    inside = EgoState(x=68.5, y=3.0, yaw=np.pi / 4, speed=1.0)  # already in its lane
+    planner._hint = sc.route.project(68.5, 3.0)[2]
+    s_in = sc.route.project(68.5, 3.0)[0]
+    assert planner._crossing_gap(inside, s_in, [near], 13.9) is None  # clear it, don't stop

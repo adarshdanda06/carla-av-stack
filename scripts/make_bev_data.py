@@ -64,7 +64,8 @@ def main():
     args = ap.parse_args()
     grid = BEVGrid()
     names = list(DATA_SCENARIOS)
-    weights = np.array([{"random_traffic": 4.0, "pedestrian_crossing": 2.0, "light_course": 2.0}.get(n, 1.0) for n in names])
+    weights = np.array([{"random_traffic": 4.0, "pedestrian_crossing": 2.0, "light_course": 2.0,
+                         "unprotected_left": 4.0}.get(n, 1.0) for n in names])
     weights /= weights.sum()
     pick = np.random.default_rng(args.seed).choice(len(names), size=args.episodes, p=weights)
     t0 = time.time()
