@@ -1,0 +1,92 @@
+{
+  "baseline": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "rule_planner": {
+    "driving_score": 84.92,
+    "success_rate": 77.8,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "stanley": {
+    "driving_score": 99.69,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "lqr": {
+    "driving_score": 97.08,
+    "success_rate": 94.4,
+    "collisions": 8,
+    "episodes": 90
+  },
+  "mpc": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "ctrv_prediction": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "no_prediction": {
+    "driving_score": 90.47,
+    "success_rate": 80.0,
+    "collisions": 20,
+    "episodes": 90
+  },
+  "noisy_perception": {
+    "driving_score": 92.41,
+    "success_rate": 86.7,
+    "collisions": 7,
+    "episodes": 90
+  },
+  "noisy_perception_no_tracker": {
+    "driving_score": 81.82,
+    "success_rate": 73.3,
+    "collisions": 24,
+    "episodes": 90
+  },
+  "noisy_perception_ctrv": {
+    "driving_score": 81.55,
+    "success_rate": 73.3,
+    "collisions": 13,
+    "episodes": 90
+  },
+  "camera_bev": {
+    "driving_score": 85.72,
+    "success_rate": 74.4,
+    "collisions": 14,
+    "episodes": 90
+  },
+  "learned_prediction": {
+    "driving_score": 100.0,
+    "success_rate": 100.0,
+    "collisions": 0,
+    "episodes": 90
+  },
+  "noisy_perception_learned": {
+    "driving_score": 89.86,
+    "success_rate": 83.3,
+    "collisions": 6,
+    "episodes": 90
+  },
+  "camera_bev_learned": {
+    "driving_score": 86.63,
+    "success_rate": 77.8,
+    "collisions": 13,
+    "episodes": 90
+  },
+  "camera_full": {
+    "driving_score": 85.52,
+    "success_rate": 75.6,
+    "collisions": 15,
+    "episodes": 90
+  }
+}
