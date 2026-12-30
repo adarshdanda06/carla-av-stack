@@ -1,0 +1,47 @@
+{
+  "run_id": "20261230-020838-light-5964aa",
+  "train_frames": 18999,
+  "val_frames": 3252,
+  "classes": [
+    "none",
+    "red",
+    "yellow",
+    "green"
+  ],
+  "train_class_counts": {
+    "none": 11022,
+    "red": 4154,
+    "yellow": 657,
+    "green": 3166
+  },
+  "best": {
+    "epoch": 3,
+    "val_acc": 0.9382,
+    "confusion_true_rows": [
+      [
+        1486,
+        4,
+        8,
+        26
+      ],
+      [
+        78,
+        887,
+        0,
+        3
+      ],
+      [
+        23,
+        0,
+        114,
+        10
+      ],
+      [
+        49,
+        0,
+        0,
+        564
+      ]
+    ]
+  }
+}
