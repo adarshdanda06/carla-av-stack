@@ -35,6 +35,7 @@ class StackConfig:
     model_path: str = ""  # weights for perception="camera"
     light_model_path: str = ""  # traffic-light classifier; empty = light states come from the map
     longrange_model_path: str = ""  # tele-camera lane occupancy out to 160 m (camera perception only)
+    trust_longrange: bool = False  # ablation: let the long-range model extend the sensor range to 160 m
 
 
 class DrivingStack:
@@ -49,11 +50,12 @@ class DrivingStack:
             self.predictor = KinematicPredictor(model=self.cfg.prediction)
         pcfg = PlannerConfig(use_prediction=self.cfg.use_prediction)
         if self.cfg.planner == "lattice":
-            # Ground truth sees everything; the camera BEV grid ends 44.8 m ahead, and the
-            # long-range tele model covers our lane and the one to its left out to 160 m.
-            rng_m = float("inf")
-            if self.cfg.perception == "camera":
-                rng_m = 160.0 if self.cfg.longrange_model_path else 44.8
+            # Ground truth sees everything; the camera BEV grid ends 44.8 m ahead. The long-range
+            # tele model only adds detections (more caution); at 64% recall per frame it is not
+            # trusted to declare a lane clear, so it does not extend the sensor range.
+            rng_m = 44.8 if self.cfg.perception == "camera" else float("inf")
+            if self.cfg.perception == "camera" and self.cfg.trust_longrange and self.cfg.longrange_model_path:
+                rng_m = 160.0
             self.planner = LatticePlanner(route, pcfg, lattice=LatticeConfig(
                 lane_offsets=tuple(lanes), opposing_lanes=tuple(opposing_lanes), sensor_range=rng_m))
         elif self.cfg.planner == "rule":
@@ -62,7 +64,9 @@ class DrivingStack:
             raise ValueError(f"unknown planner {self.cfg.planner!r}")
         self.planner.crossing_lanes = list(crossing_lanes)
         if self.cfg.perception == "camera":
-            self.planner.sensor_range = 160.0 if self.cfg.longrange_model_path else 44.8
+            self.planner.sensor_range = 44.8  # see the note above on the long-range model
+            if self.cfg.trust_longrange and self.cfg.longrange_model_path:
+                self.planner.sensor_range = 160.0
         self.controller = VehicleController(lateral=self.cfg.lateral)
         self.last_plan: Plan = None
         self.tracker = Tracker(pos_std=max(self.cfg.pos_noise, 0.3))

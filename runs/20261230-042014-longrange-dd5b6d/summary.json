@@ -1,0 +1,22 @@
+{
+  "run_id": "20261230-042014-longrange-dd5b6d",
+  "train_frames": 16068,
+  "val_frames": 2817,
+  "bins": "32 x 5.0 m",
+  "scored_beyond_m": 40.0,
+  "best": {
+    "epoch": 8,
+    "lane_+0.0_hit_false": [
+      0.6268,
+      0.4144
+    ],
+    "lane_+3.5_hit_false": [
+      0.6535,
+      0.5462
+    ],
+    "all_hit_false": [
+      0.6375,
+      0.4772
+    ]
+  }
+}

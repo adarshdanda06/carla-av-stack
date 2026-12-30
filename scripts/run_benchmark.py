@@ -21,7 +21,7 @@ import os
 import sys
 import time
 from collections import defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import numpy as np
 
@@ -93,6 +93,8 @@ def main():
                                                light_model_path=os.path.abspath(args.light_model),
                                                longrange_model_path=os.path.abspath(args.longrange_model)
                                                if args.longrange_model else "")
+        if args.longrange_model:
+            ABLATIONS["camera_full_trust_longrange"] = replace(ABLATIONS["camera_full"], trust_longrange=True)
     if args.configs:
         configs = {k: ABLATIONS[k] for k in args.configs}
     else:
