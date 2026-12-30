@@ -37,6 +37,7 @@ ABLATIONS = {
     "rule_planner": StackConfig(planner="rule"),
     "stanley": StackConfig(lateral="stanley"),
     "lqr": StackConfig(lateral="lqr"),
+    "mpc": StackConfig(lateral="mpc"),
     "ctrv_prediction": StackConfig(prediction="ctrv"),
     "no_prediction": StackConfig(use_prediction=False),
     "noisy_perception": StackConfig(pos_noise=0.5, yaw_noise=0.15, miss_rate=0.1),

@@ -16,7 +16,7 @@ avstack/
   prediction/learned.py     learned trajectory predictor (small MLP, 1 s history -> 4 s)
   planning/rule_planner.py  route following + IDM gap keeping + lights + curve speed
   planning/lattice_planner.py  lane changes: sampled quintic paths, rollout safety check
-  control/controllers.py    speed PID, pure pursuit, Stanley, LQR
+  control/controllers.py    speed PID, pure pursuit, Stanley, LQR, MPC
   perception/render.py      synthetic surround cameras and BEV labels from the toy world
   perception/bev_model.py   Lift-Splat-Shoot style camera-to-BEV network (PyTorch)
   perception/bev_perception.py  BEV maps -> boxes -> Kalman-filter tracks

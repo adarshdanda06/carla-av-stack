@@ -112,7 +112,7 @@ class LQRLateral:
         if key in self._cache:
             return self._cache[key]
         A = np.array([[1.0, key * self.dt], [0.0, 1.0]])
-        B = np.array([[0.0], [key * self.dt / L]])
+        B = np.array([[key * self.dt / 2], [key * self.dt / L]])  # slip angle term, see MPCLateral
         P = self.Q.copy()
         for _ in range(500):
             K = np.linalg.solve(self.R + B.T @ P @ B, B.T @ P @ A)
@@ -139,6 +139,67 @@ class LQRLateral:
         return float(np.clip(delta, -self.max_steer, self.max_steer))
 
 
+class MPCLateral:
+    """Linear MPC on the same kinematic error model as LQR, over a 1.5 s horizon.
+
+    Unlike LQR it sees the path's curvature ahead (so it starts turning early) and it
+    respects the steering limit inside the optimisation instead of clipping afterwards.
+    Each step solves a small bounded least-squares problem:
+        min sum_k q_lat*e_k^2 + q_yaw*psi_k^2 + r*(delta_k - delta_ff_k)^2 + r_rate*(delta_k - delta_{k-1})^2
+        s.t. |delta_k| <= max_steer
+    """
+
+    def __init__(self, horizon: int = 15, dt: float = 0.1, q_lat: float = 2.0, q_yaw: float = 4.0,
+                 r: float = 1.0, r_rate: float = 20.0, max_steer: float = 0.6):
+        self.N, self.dt = horizon, dt
+        self.q_lat, self.q_yaw, self.r, self.r_rate = q_lat, q_yaw, r, r_rate
+        self.max_steer = max_steer
+
+    def steer_angle(self, ego: EgoState, path: Polyline) -> float:
+        from scipy.optimize import lsq_linear
+
+        N, dt = self.N, self.dt
+        v = max(ego.speed, 1.0)
+        L = ego.wheelbase
+        s0, lat, _ = path.project(ego.x, ego.y)
+        _, _, path_yaw = path.point_at(s0)
+        x0 = np.array([lat, wrap_angle(ego.yaw - path_yaw)])
+        # curvature at the points the car will reach
+        kap = np.zeros(N)
+        for k in range(N):
+            s_k = s0 + v * dt * k
+            i = min(int(np.searchsorted(path.s, s_k)), len(path.s) - 1)
+            j0, j1 = max(i - 4, 0), min(i + 4, len(path.yaw) - 1)
+            kap[k] = 0.0 if j1 == j0 else wrap_angle(path.yaw[j1] - path.yaw[j0]) / (path.s[j1] - path.s[j0])
+        A = np.array([[1.0, v * dt], [0.0, 1.0]])
+        # The car's centre moves at heading + slip angle (about delta/2), so steering also
+        # shifts the lateral error directly; leaving this out causes a steady offset in curves.
+        B = np.array([v * dt / 2, v * dt / L])
+        E = np.array([0.0, -v * dt])
+        # stacked prediction X = Phi x0 + Gam U + Om kap  (rows: e1, psi1, e2, psi2, ...)
+        Phi = np.zeros((2 * N, 2))
+        Gam = np.zeros((2 * N, N))
+        Om = np.zeros((2 * N, N))
+        Ak = np.eye(2)
+        for k in range(N):
+            Ak = A @ Ak
+            Phi[2 * k: 2 * k + 2] = Ak
+            for j in range(k + 1):
+                Apow = np.linalg.matrix_power(A, k - j)
+                Gam[2 * k: 2 * k + 2, j] = Apow @ B
+                Om[2 * k: 2 * k + 2, j] = Apow @ E
+        w = np.sqrt(np.tile([self.q_lat, self.q_yaw], N))
+        free = Phi @ x0 + Om @ kap
+        D = np.eye(N) - np.eye(N, k=-1)
+        d0 = np.zeros(N)
+        d0[0] = ego.steer
+        M = np.vstack([w[:, None] * Gam, np.sqrt(self.r) * np.eye(N), np.sqrt(self.r_rate) * D])
+        delta_ff = np.arctan(L * kap)  # penalise departures from the steady-state steer, not steer itself
+        b = np.concatenate([-w * free, np.sqrt(self.r) * delta_ff, np.sqrt(self.r_rate) * d0])
+        sol = lsq_linear(M, b, bounds=(-self.max_steer, self.max_steer), method="bvls")
+        return float(sol.x[0])
+
+
 class VehicleController:
     """Combines a speed PID with a lateral controller. Output matches carla.VehicleControl."""
 
@@ -151,6 +212,8 @@ class VehicleController:
             self.lat = Stanley(max_steer=max_steer)
         elif lateral == "lqr":
             self.lat = LQRLateral(max_steer=max_steer)
+        elif lateral == "mpc":
+            self.lat = MPCLateral(max_steer=max_steer)
         else:
             raise ValueError(f"unknown lateral controller {lateral!r}")
 

@@ -117,18 +117,19 @@ def test_quintic_offset_boundary_conditions():
     assert d[0] == pytest.approx(0.0) and d[2] == pytest.approx(3.5) and d[3] == pytest.approx(3.5)
 
 
-def test_lqr_holds_a_circle():
-    from avstack.control.controllers import LQRLateral
+@pytest.mark.parametrize("name", ["lqr", "mpc"])
+def test_optimal_controllers_hold_a_circle(name):
+    from avstack.control.controllers import LQRLateral, MPCLateral
     from avstack.sim.toyworld import EgoDynamics, step_ego
     from avstack.types import Control
     R = 30.0
     th = np.linspace(-np.pi / 2, np.pi, 400)
     path = Polyline(np.stack([R * np.cos(th), R + R * np.sin(th)], 1))
-    ctrl, e = LQRLateral(), EgoState(x=0, y=0, yaw=0, speed=6)
+    ctrl, e = (LQRLateral() if name == "lqr" else MPCLateral()), EgoState(x=0, y=0, yaw=0, speed=6)
     for _ in range(200):
         e = step_ego(e, Control(throttle=0.04, steer=ctrl.steer_angle(e, path) / 0.6), 0.05, EgoDynamics())
         e.speed = 6.0
-    assert abs(path.project(e.x, e.y)[1]) < 0.5
+    assert abs(path.project(e.x, e.y)[1]) < 0.15
 
 
 def test_carla_frame_conversion():
