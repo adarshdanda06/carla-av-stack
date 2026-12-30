@@ -154,6 +154,7 @@ class Tracker:
         for tr in self.tracks.values():
             tr.predict(t)
         pairs = []
+        near_track = set()  # detections inside some track's gate
         for ti, tr in self.tracks.items():
             for di, d in enumerate(dets):
                 if d.kind != tr.kind:
@@ -162,6 +163,7 @@ class Tracker:
                 spread = float(np.sqrt(np.max(np.linalg.eigvalsh(d.cov)))) if d.cov is not None else d.std
                 if dist < max(self.gate, 2.5 * spread):  # far, coarse detections get a wider gate
                     pairs.append((dist, ti, di))
+                    near_track.add(di)
         used_t, used_d = set(), set()
         for dist, ti, di in sorted(pairs):
             if ti in used_t or di in used_d:
@@ -183,6 +185,8 @@ class Tracker:
                     del self.tracks[ti]
         for di, d in enumerate(dets):
             if di not in used_d:
+                if di in near_track:
+                    continue  # a second return from an object we already track, not a new object
                 if spawn_beyond and np.hypot(d.x - origin[0], d.y - origin[1]) < spawn_beyond:
                     continue
                 tr = Track(self._next_id, d.kind, d.x, d.y, d.yaw, t, d.std or self.pos_std,

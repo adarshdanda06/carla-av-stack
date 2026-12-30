@@ -78,7 +78,11 @@ class LearnedPredictor:
     def reset(self):
         self._hist.clear()
 
-    def _history(self, aid: int, t: float, now_xy) -> np.ndarray:
+    def _history(self, aid: int, t: float, now_xy, vel=(0.0, 0.0)) -> np.ndarray:
+        """Past positions at the network's history times. For a track younger than the history
+        window, the missing past is filled by running its current velocity backwards; padding
+        with the first position instead would show a car that has just been picked up at 100 m
+        (radar) as standing still, and the network would predict it stays there."""
         h = self._hist[aid]
         h.append((t, now_xy[0], now_xy[1]))
         ts = np.array([p[0] for p in h])
@@ -86,19 +90,29 @@ class LearnedPredictor:
         ys = np.array([p[2] for p in h])
         want = t - HIST_DT * np.arange(HIST - 1, -1, -1)
         if len(h) == 1:
-            return np.tile(now_xy, (HIST, 1))
-        return np.stack([np.interp(want, ts, xs), np.interp(want, ts, ys)], axis=1)
+            out = np.tile(np.asarray(now_xy, dtype=float), (HIST, 1))
+        else:
+            out = np.stack([np.interp(want, ts, xs), np.interp(want, ts, ys)], axis=1)
+        early = want < ts[0]
+        if early.any():
+            dt0 = (want[early] - ts[0])[:, None]
+            out[early] = np.array([xs[0], ys[0]]) + dt0 * np.asarray(vel, dtype=float)
+        return out
 
     @torch.no_grad()
     def predict(self, t: float, agents: List[Agent]) -> List[PredictedTrajectory]:
         if not agents:
             return []
         ego = self.ego or EgoState(0, 0, 0, 0)
-        feats = np.stack([features(self._history(a.id, t, (a.x, a.y)), a, self.route, ego) for a in agents])
+        feats = np.stack([features(self._history(a.id, t, (a.x, a.y), (a.speed * np.cos(a.yaw), a.speed * np.sin(a.yaw))),
+                                   a, self.route, ego) for a in agents])
         off = self.net(torch.from_numpy(feats)).numpy()  # (N, FUT, 2) agent frame
         out = []
         for a, o in zip(agents, off):
-            if a.kind == "static":
+            if a.kind == "static" or a.speed < 0.5:
+                # Standing still: stay put. The network works in the agent's own frame, and a
+                # stopped car's heading from the camera can be flipped or off, which made it
+                # predict a parked car sliding 25 m sideways in 4 s.
                 o = np.zeros_like(o)
             c, s = np.cos(a.yaw), np.sin(a.yaw)
             xy = np.stack([a.x + c * o[:, 0] - s * o[:, 1], a.y + s * o[:, 0] + c * o[:, 1]], axis=1)

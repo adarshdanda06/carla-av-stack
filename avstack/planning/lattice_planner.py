@@ -101,6 +101,18 @@ class LatticePlanner(RulePlanner):
                 out.append(Candidate(dT, L, self._frenet_path(s_ego, d_ego, d0p, dT, L)))
         return out
 
+    @staticmethod
+    def _moving_near(ego: EgoState, preds, radius: float) -> bool:
+        """Any moving vehicle within ``radius`` of the ego now or along its prediction."""
+        for p in preds:
+            a = p.agent
+            if a.kind == "pedestrian" or a.speed < 1.0:
+                continue
+            pts = np.vstack([[a.x, a.y], p.xy])
+            if np.min(np.hypot(pts[:, 0] - ego.x, pts[:, 1] - ego.y)) < radius:
+                return True
+        return False
+
     # ---- evaluation -----------------------------------------------------------
     def _rollout_check(self, c: Candidate, ego: EgoState, v_cap: float, preds: List[PredictedTrajectory]):
         """Drive the candidate with IDM behind its own lead and look for overlaps with predictions."""
@@ -165,6 +177,13 @@ class LatticePlanner(RulePlanner):
                 c.notes.append("cannot see far enough to pass")
             self._lead_and_progress(c, ego, v_cap, preds)
             self._rollout_check(c, ego, v_cap, preds)
+            if c.feasible and 0.0 < c.length < 10.0 and abs(c.target_d) > abs(d_ego) and \
+                    self._moving_near(ego, preds, 25.0):
+                # A tight swerve out of our lane from a crawl swings the nose out faster than the
+                # path's centre line shows, so only take it when no moving car is close. Tight
+                # swerves back toward our own lane are always allowed.
+                c.feasible = False
+                c.notes.append("tight swerve with traffic near")
             self._finish_cost(c)
         self.last_candidates = cands
         feasible = [c for c in cands if c.feasible]
@@ -181,16 +200,23 @@ class LatticePlanner(RulePlanner):
                 chosen = best
                 self.committed_d = best.target_d
                 self._last_switch_t = obs.t
+        hold = False
         if chosen is None:
-            # Nothing is safe: hold the committed lane and let the speed logic brake.
+            # Nothing is safe: hold the committed lane and let the speed logic brake. If a moving
+            # car is close (say one passing us while we sit half in its lane), stop outright:
+            # the speed logic only brakes for things on our path, not for a car alongside.
             chosen = min(cands, key=lambda c: (abs(c.target_d - self.committed_d), c.length))
+            hold = self._moving_near(ego, preds, 25.0)
 
         gap, v_lead, lead_id = self._lead_from_predictions(ego, chosen.path.project(ego.x, ego.y)[0],
                                                            preds, path=chosen.path)
         cross = self._crossing_gap(ego, s_ego, obs.agents, v_cap)
         if cross is not None and (gap is None or cross + self.idm.s0 < gap):
             gap, v_lead, lead_id = cross + self.idm.s0, 0.0, "crossing"
-        elif gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1:
+        elif gap is not None and v_lead < 0.5 and len(self.lat.lane_offsets) > 1 and \
+                abs(chosen.target_d - d_ego) < 0.3:
+            # queuing in our lane behind a stopped car: stay back far enough to pull out later
+            # (not while already pulling out, or a car stopped half out would never move)
             gap = gap - self.lat.pass_ready_gap
         reason = "cruise" if v_cap >= obs.speed_limit - 0.1 else ("pedestrian_caution" if v_cap == v_ped else "curve")
         light_gap = self._lead_from_lights(obs, s_ego)
@@ -202,6 +228,8 @@ class LatticePlanner(RulePlanner):
             reason = f"lane_change_to_{chosen.target_d:+.1f}|" + reason
 
         a = idm_accel(ego.speed, v_cap, gap, v_lead, self.idm)
+        if hold:
+            a, reason = -2.0 * self.idm.b_comf, "hold|" + reason
         target_speed = max(0.0, min(v_cap, ego.speed + a * 0.3))
         s_path, _, _ = chosen.path.project(ego.x, ego.y)
         path = chosen.path.slice(max(s_path - 2.0, 0.0), s_path + self.cfg.lookahead)

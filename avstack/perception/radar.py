@@ -107,7 +107,7 @@ def road_points(route: Polyline, lane_offsets: Sequence[float], extra: Sequence[
     return np.vstack(pts)
 
 
-def _cluster(points: Sequence[RadarPoint], eps_r=2.5, eps_az=np.radians(2.0), eps_v=1.0):
+def _cluster(points: Sequence[RadarPoint], eps_r=3.5, eps_az=np.radians(2.0), eps_v=1.0):
     """Greedy clustering on (range, bearing, speed); returns lists of point indices."""
     order = sorted(range(len(points)), key=lambda i: points[i].depth)
     clusters: List[List[int]] = []
@@ -115,7 +115,7 @@ def _cluster(points: Sequence[RadarPoint], eps_r=2.5, eps_az=np.radians(2.0), ep
         p = points[i]
         for cl in clusters:
             q = points[cl[0]]
-            if abs(p.depth - q.depth) < eps_r and abs(p.azimuth - q.azimuth) < max(eps_az, 2.0 / max(q.depth, 1.0)) \
+            if abs(p.depth - q.depth) < eps_r and abs(p.azimuth - q.azimuth) < max(eps_az, 2.5 / max(q.depth, 1.0)) \
                     and abs(p.velocity - q.velocity) < eps_v:
                 cl.append(i)
                 break
